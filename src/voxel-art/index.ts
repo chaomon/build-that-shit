@@ -7,6 +7,7 @@ import { addBox, addContactShadow, addStoneLantern, addSuperCrown, addVoxelTree 
 import { buildTokyoTile } from './tokyo';
 
 export { addBox, getVoxelMat } from './primitives';
+export { createCitySurround, type SurroundUpdater } from './surround';
 
 export function createDioramaBase(city: CityConfig, gridSize: number, tilePitch: number): THREE.Group {
   const root = new THREE.Group();

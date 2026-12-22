@@ -13,7 +13,13 @@ import type {
   TileKind,
   TurnResult
 } from './types';
-import { createAttractBoardLayout, createDioramaBase, createTileMesh } from './voxels';
+import {
+  createAttractBoardLayout,
+  createCitySurround,
+  createDioramaBase,
+  createTileMesh,
+  type SurroundUpdater
+} from './voxels';
 
 const TILE_PITCH = 1.65;
 const BASE_CAMERA_ANGLE = Math.PI / 2;
@@ -109,6 +115,7 @@ export class BuildThatShitGame {
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
 
+  private surroundGroup = new THREE.Group();
   private dioramaGroup = new THREE.Group();
   private hitGroup = new THREE.Group();
   private highlightGroup = new THREE.Group();
@@ -117,6 +124,9 @@ export class BuildThatShitGame {
   private ghostGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
   private ambientGroup = new THREE.Group();
+
+  private surroundCache = new Map<CityId, { group: THREE.Group; update: SurroundUpdater }>();
+  private updateSurround: SurroundUpdater | null = null;
 
   private corneredRings: THREE.Mesh[] = [];
   private corneredMat = new THREE.MeshBasicMaterial({
@@ -222,6 +232,7 @@ export class BuildThatShitGame {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
+    this.scene.add(this.surroundGroup);
     this.scene.add(this.dioramaGroup);
     this.scene.add(this.hitGroup);
     this.scene.add(this.highlightGroup);
@@ -335,17 +346,27 @@ export class BuildThatShitGame {
     this.city = CITIES[cityId];
     this.audio.setCity(this.city);
 
-    // Apply sky backdrop directly on container
-    this.container.style.background = `linear-gradient(180deg, ${this.city.skyTop} 0%, ${this.city.skyBottom} 100%)`;
+    // Apply sky backdrop with subtle radial depth vignette behind the board
+    this.container.style.background = `radial-gradient(ellipse 72% 62% at 50% 48%, transparent 0%, rgba(15, 23, 42, ${this.city.isNight ? 0.34 : 0.14}) 100%), linear-gradient(180deg, ${this.city.skyTop} 0%, ${this.city.skyBottom} 100%)`;
     this.scene.fog = new THREE.Fog(
       this.city.fogColor,
-      this.cameraDistance + 16,
-      this.cameraDistance + 65
+      this.cameraDistance + 9,
+      this.cameraDistance + 42
     );
     this.hemiLight.color.setHex(this.city.ambientColor);
     this.hemiLight.intensity = this.city.ambientIntensity;
     this.sunLight.color.setHex(this.city.sunColor);
     this.sunLight.intensity = this.city.sunIntensity;
+
+    // Rebuild recessed city surround (cached per city for instant carousel swaps & zero leaks)
+    this.clearGroup(this.surroundGroup);
+    let cachedSurround = this.surroundCache.get(cityId);
+    if (!cachedSurround) {
+      cachedSurround = createCitySurround(this.city, GRID_SIZE, TILE_PITCH);
+      this.surroundCache.set(cityId, cachedSurround);
+    }
+    this.surroundGroup.add(cachedSurround.group);
+    this.updateSurround = cachedSurround.update;
 
     // Rebuild island base & ambient particles
     this.clearGroup(this.dioramaGroup);
@@ -1438,8 +1459,8 @@ export class BuildThatShitGame {
     this.camera.updateProjectionMatrix();
     this.scene.fog = new THREE.Fog(
       this.city.fogColor,
-      this.cameraDistance + 16,
-      this.cameraDistance + 65
+      this.cameraDistance + 9,
+      this.cameraDistance + 42
     );
     this.updateCameraTransform(0);
   };
@@ -1453,6 +1474,7 @@ export class BuildThatShitGame {
     this.simTime += dt;
 
     this.updateCameraTransform(dt);
+    this.updateSurround?.(this.simTime, dt);
 
     // Subtle idle animations on floating pinnacles, characters, tails, wings, orbs & Super halos!
     for (const mesh of this.tileMeshes.values()) {
