@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Build That Shit — Voxel Puzzle City Builder</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport"></div>
+      <div id="world-overlay" aria-hidden="true"></div>
+
+      <!-- In-Game Top HUD -->
+      <header id="hud" class="hidden">
+        <div class="hud-left">
+          <div class="hud-pill city-pill">
+            <span id="hud-city-dot" class="city-dot-indicator"></span>
+            <span id="hud-city-name">KYOTO</span>
+            <span id="hud-turn" class="muted">TURN 0</span>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="hud-pill score-pill">
+            <div class="metric">
+              <span class="label">BEST</span>
+              <strong id="hud-best">0</strong>
+            </div>
+            <div class="divider"></div>
+            <div class="metric">
+              <span class="label">SCORE</span>
+              <strong id="hud-score">0</strong>
+            </div>
+            <div class="divider mobile-hide"></div>
+            <div class="metric mobile-hide">
+              <span class="label">TOP</span>
+              <strong id="hud-top-tier">Moss</strong>
+            </div>
+          </div>
+          <button id="btn-undo" class="icon-btn undo-btn" title="Undo Last Move (Z/U)" disabled>↩ 3</button>
+          <button id="btn-rotate" class="icon-btn mobile-hide" title="Rotate View 90° (Q/E)">↻</button>
+          <button id="btn-guide" class="icon-btn" title="Codex &amp; Guide (G)">?</button>
+          <button id="btn-sound" class="icon-btn mobile-hide" title="Toggle Audio (M)">🔊</button>
+          <button id="btn-pause" class="icon-btn" title="Pause / Menu (P)">☰</button>
+        </div>
+      </header>
+
+      <!-- Dramatic Center Callout Banner -->
+      <div id="callout" aria-live="polite">
+        <div id="callout-main"></div>
+        <div id="callout-sub"></div>
+      </div>
+
+      <!-- Floating return button when admiring finished town on Game Over -->
+      <button id="btn-back-summary" class="back-summary-btn hidden">← BACK TO SUMMARY</button>
+
+      <!-- Bottom Gameplay Dock: Active Piece · Storehouse · Live Preview -->
+      <footer id="play-dock" class="hidden">
+        <div class="dock-cards">
+          <div class="dock-card current-card" id="current-piece-card">
+            <div class="dock-label">ACTIVE PIECE</div>
+            <div class="piece-row">
+              <span id="cur-swatch" class="piece-swatch"></span>
+              <span id="cur-icon" class="piece-icon">🌿</span>
+              <div class="piece-text">
+                <strong id="cur-name">Moss Patch</strong>
+                <span id="cur-role" class="piece-role">3 → Bamboo Shoot</span>
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-storehouse" class="dock-card store-card" title="Storehouse Hold / Swap (H / Space)">
+            <div class="dock-label">
+              STOREHOUSE <span class="kbd-mini">H</span>
+            </div>
+            <div class="piece-row">
+              <span id="held-swatch" class="piece-swatch empty"></span>
+              <span id="held-icon" class="piece-icon">📦</span>
+              <div class="piece-text">
+                <strong id="held-name">Hold Piece</strong>
+                <span id="held-role" class="piece-role">Free swap · Enemies stay</span>
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <div class="preview-bar" id="preview-bar">
+          <span id="preview-text" class="preview-text">Drag the faded piece · Release to place</span>
+        </div>
+      </footer>
+
+      <!-- Open-Center Title Screen & City Carousel -->
+      <section id="title-screen" class="title-overlay">
+        <div class="title-hero">
+          <div class="eyebrow">
+            VOXEL PUZZLE CITY BUILDER
+            <span class="version-pill js-version"></span>
+          </div>
+          <h1 class="game-title">BUILD THAT SHIT</h1>
+        </div>
+
+        <div class="title-dock">
+          <div class="city-carousel" role="region" aria-label="Select City">
+            <button id="btn-city-prev" class="carousel-arrow" aria-label="Previous city">‹</button>
+            <div id="city-slide" class="city-slide"></div>
+            <button id="btn-city-next" class="carousel-arrow" aria-label="Next city">›</button>
+          </div>
+          <div id="city-dots" class="city-dots" role="tablist" aria-label="City pagination"></div>
+
+          <button id="btn-daily" class="daily-cta">
+            <span id="daily-label">📅 DAILY CHALLENGE</span>
+            <span id="daily-best" class="daily-best">PLAY</span>
+          </button>
+
+          <div class="controls-legend">
+            <span><strong>Match 3+</strong> to upgrade</span>
+            <span class="gold-legend"><strong>Match 4+</strong> = 2× SUPER</span>
+            <span><strong>Pure Skill</strong> · No Shop</span>
+          </div>
+          <div class="controls-legend subtle-legend">
+            <span><kbd>←</kbd><kbd>→</kbd> City</span>
+            <span><kbd>H</kbd> Hold</span>
+            <span><kbd>Z</kbd> Undo</span>
+            <span><kbd>Q</kbd><kbd>E</kbd> Rotate</span>
+            <span><kbd>G</kbd> Codex</span>
+          </div>
+
+          <div class="title-actions">
+            <button id="btn-start" class="primary-cta">START BUILDING ↗</button>
+            <button id="btn-new-run" class="secondary-cta hidden">NEW RUN</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- City-Specific Codex & Progression Guide Modal -->
+      <section id="guide-modal" class="overlay-screen hidden" role="dialog" aria-modal="true" aria-label="Codex &amp; Guide">
+        <div class="modal-card guide-card">
+          <div class="modal-header">
+            <div>
+              <div class="eyebrow" id="guide-eyebrow">KYOTO CODEX</div>
+              <h2>Progression &amp; Rules</h2>
+            </div>
+            <button id="btn-guide-close" class="icon-btn" aria-label="Close guide">✕</button>
+          </div>
+          <div id="guide-content" class="guide-content"></div>
+        </div>
+      </section>
+
+      <!-- Pause Modal -->
+      <section id="pause-screen" class="overlay-screen hidden">
+        <div class="modal-card">
+          <div class="eyebrow">PAUSED</div>
+          <h2 id="pause-city">KYOTO</h2>
+          <p id="pause-stats-line" class="tagline"></p>
+          <div class="pause-utils">
+            <button id="btn-pause-rotate" class="secondary-cta compact-cta">↻ ROTATE</button>
+            <button id="btn-pause-sound" class="secondary-cta compact-cta">🔊 AUDIO</button>
+          </div>
+          <div class="title-actions">
+            <button id="btn-resume" class="primary-cta">RESUME (P)</button>
+            <button id="btn-pause-restart" class="secondary-cta">RESTART</button>
+            <button id="btn-pause-city" class="secondary-cta">CHANGE CITY</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Modal -->
+      <section id="gameover-screen" class="overlay-screen hidden">
+        <div class="modal-card">
+          <div class="eyebrow danger" id="go-eyebrow">BOARD FULL · PURE SKILL RUN</div>
+          <h2 id="go-title">OTSUKARESAMA!</h2>
+          <p id="go-city-line" class="tagline"></p>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <span class="label">FINAL SCORE</span>
+              <strong id="go-score">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="label">HIGHEST BUILDING</span>
+              <strong id="go-highest" class="gold">—</strong>
+            </div>
+            <div class="stat-box">
+              <span class="label">TURNS</span>
+              <strong id="go-turns">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="label">TRAPPED / BEST CHAIN</span>
+              <strong id="go-extra">0 / ×1</strong>
+            </div>
+          </div>
+
+          <div id="go-bonus" class="bonus-banner hidden"></div>
+
+          <div class="title-actions">
+            <button id="btn-retry" class="primary-cta">PLAY AGAIN (ENTER)</button>
+            <button id="btn-view-town" class="secondary-cta">👁 VIEW TOWN</button>
+            <button id="btn-share" class="secondary-cta share-cta">SHARE SCORE 📤</button>
+            <button id="btn-change-city" class="secondary-cta">CHANGE CITY</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="version-watermark js-version" aria-label="Game version"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
