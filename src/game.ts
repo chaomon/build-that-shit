@@ -350,8 +350,8 @@ export class BuildThatShitGame {
     this.container.style.background = `radial-gradient(ellipse 72% 62% at 50% 48%, transparent 0%, rgba(15, 23, 42, ${this.city.isNight ? 0.34 : 0.14}) 100%), linear-gradient(180deg, ${this.city.skyTop} 0%, ${this.city.skyBottom} 100%)`;
     this.scene.fog = new THREE.Fog(
       this.city.fogColor,
-      this.cameraDistance + 9,
-      this.cameraDistance + 42
+      this.cameraDistance + 11,
+      this.cameraDistance + 48
     );
     this.hemiLight.color.setHex(this.city.ambientColor);
     this.hemiLight.intensity = this.city.ambientIntensity;
@@ -1459,8 +1459,8 @@ export class BuildThatShitGame {
     this.camera.updateProjectionMatrix();
     this.scene.fog = new THREE.Fog(
       this.city.fogColor,
-      this.cameraDistance + 9,
-      this.cameraDistance + 42
+      this.cameraDistance + 11,
+      this.cameraDistance + 48
     );
     this.updateCameraTransform(0);
   };
