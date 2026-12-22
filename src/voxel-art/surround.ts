@@ -174,26 +174,26 @@ function buildKyotoSurround(root: THREE.Group, half: number): SurroundUpdater {
   const moatSpan = moatOuter * 2;
   const moatWidth = moatOuter - moatInner; // 2.6
   const moatMid = (moatInner + moatOuter) / 2; // ~7.8
-  const waterY = baseY + 0.01;
+  const waterY = baseY - 0.005; // top at baseY + 0.025 (strictly below gravel apron top!)
   const waterCol = 0x73a8a3;
-  addBgBox(root, moatSpan, 0.08, moatWidth, 0, waterY, moatMid, waterCol);
-  addBgBox(root, moatSpan, 0.08, moatWidth, 0, waterY, -moatMid, waterCol);
-  addBgBox(root, moatWidth, 0.08, moatSpan - moatWidth * 2, moatMid, waterY, 0, waterCol);
-  addBgBox(root, moatWidth, 0.08, moatSpan - moatWidth * 2, -moatMid, waterY, 0, waterCol);
+  addBgBox(root, moatSpan, 0.06, moatWidth, 0, waterY, moatMid, waterCol);
+  addBgBox(root, moatSpan, 0.06, moatWidth, 0, waterY, -moatMid, waterCol);
+  addBgBox(root, moatWidth, 0.06, moatSpan - moatWidth * 2, moatMid, waterY, 0, waterCol);
+  addBgBox(root, moatWidth, 0.06, moatSpan - moatWidth * 2, -moatMid, waterY, 0, waterCol);
 
-  // Subtle shallow-water inner rim & pale stone retaining wall
+  // Subtle pale stone retaining wall (shortened east/west bars so corners never overlap/z-fight)
   const stoneCol = 0xc5bca9;
-  addBgBox(root, moatSpan + 0.35, 0.1, 0.26, 0, baseY + 0.03, moatOuter + 0.08, stoneCol);
-  addBgBox(root, moatSpan + 0.35, 0.1, 0.26, 0, baseY + 0.03, -moatOuter - 0.08, stoneCol);
-  addBgBox(root, 0.26, 0.1, moatSpan + 0.35, moatOuter + 0.08, baseY + 0.03, 0, stoneCol);
-  addBgBox(root, 0.26, 0.1, moatSpan + 0.35, -moatOuter - 0.08, baseY + 0.03, 0, stoneCol);
+  addBgBox(root, moatSpan + 0.56, 0.1, 0.26, 0, baseY + 0.035, moatOuter + 0.13, stoneCol);
+  addBgBox(root, moatSpan + 0.56, 0.1, 0.26, 0, baseY + 0.035, -moatOuter - 0.13, stoneCol);
+  addBgBox(root, 0.26, 0.1, moatSpan, moatOuter + 0.13, baseY + 0.035, 0, stoneCol);
+  addBgBox(root, 0.26, 0.1, moatSpan, -moatOuter - 0.13, baseY + 0.035, 0, stoneCol);
 
-  // Karesansui (raked Zen gravel) courtyard apron inside the moat with subtle parallel ridges
-  addBgBox(root, moatInner * 2 + 0.25, 0.06, moatInner * 2 + 0.25, 0, baseY + 0.02, 0, 0xddd1b8);
+  // Karesansui (raked Zen gravel) courtyard apron strictly above water level with non-coplanar ridges
+  addBgBox(root, moatInner * 2, 0.06, moatInner * 2, 0, baseY + 0.025, 0, 0xddd1b8);
   for (let i = -3; i <= 3; i++) {
     const off = i * 1.9;
-    addBgBox(root, 0.1, 0.075, moatInner * 2 - 0.2, off, baseY + 0.02, 0, 0xd0c3a8);
-    addBgBox(root, moatInner * 2 - 0.2, 0.075, 0.1, 0, baseY + 0.02, off, 0xd0c3a8);
+    addBgBox(root, 0.1, 0.02, moatInner * 2 - 0.2, off, baseY + 0.06, 0, 0xd0c3a8);
+    addBgBox(root, moatInner * 2 - 0.2, 0.024, 0.1, 0, baseY + 0.066, off, 0xd0c3a8);
   }
   // Tiny mossy garden boulders sitting in the raked gravel corners
   for (const [rx, rz] of [
@@ -476,7 +476,7 @@ function buildTokyoSurround(root: THREE.Group, half: number): SurroundUpdater {
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       for (let k = -1; k <= 1; k++) {
-        addBgBox(root, 0.72, 0.07, 0.2, sx * (roadInner + 0.55), baseY + 0.02, sz * roadMid + k * 0.52, zebraCol);
+        addBgBox(root, 0.72, 0.07, 0.2, sx * (roadInner + 0.55), baseY + 0.026, sz * roadMid + k * 0.52, zebraCol);
       }
       // Corner neon streetlamp
       addBgBox(root, 0.12, 0.8, 0.12, sx * (roadInner - 0.18), baseY + 0.4, sz * (roadInner - 0.18), 0x263554);
@@ -643,12 +643,12 @@ function buildHongKongSurround(root: THREE.Group, half: number): SurroundUpdater
   // Stone seawall promenade apron hugging the board island
   const wallOuter = half + 1.85; // ~6.8
   addBgBox(root, wallOuter * 2, 0.18, wallOuter * 2, 0, baseY + 0.04, 0, 0xbab4a7);
-  // Subtle promenade rail accent & corner bollards
+  // Subtle promenade rail accent & corner bollards (non-overlapping corners)
   const railCol = 0x8f8c82;
   addBgBox(root, wallOuter * 2 - 0.1, 0.08, 0.1, 0, baseY + 0.16, wallOuter - 0.1, railCol);
   addBgBox(root, wallOuter * 2 - 0.1, 0.08, 0.1, 0, baseY + 0.16, -wallOuter + 0.1, railCol);
-  addBgBox(root, 0.1, 0.08, wallOuter * 2 - 0.1, wallOuter - 0.1, baseY + 0.16, 0, railCol);
-  addBgBox(root, 0.1, 0.08, wallOuter * 2 - 0.1, -wallOuter + 0.1, baseY + 0.16, 0, railCol);
+  addBgBox(root, 0.1, 0.08, wallOuter * 2 - 0.3, wallOuter - 0.1, baseY + 0.16, 0, railCol);
+  addBgBox(root, 0.1, 0.08, wallOuter * 2 - 0.3, -wallOuter + 0.1, baseY + 0.16, 0, railCol);
   // Pale shallow sea-foam trim around the seawall
   addBgBox(root, wallOuter * 2 + 0.6, 0.05, wallOuter * 2 + 0.6, 0, baseY + 0.0, 0, 0x99d1cd);
 
@@ -897,7 +897,7 @@ function buildNycSurround(root: THREE.Group, half: number): SurroundUpdater {
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       for (let k = -1; k <= 1; k++) {
-        addBgBox(root, 0.72, 0.07, 0.2, sx * (roadInner + 0.52), baseY + 0.02, sz * roadMid + k * 0.52, stripeCol);
+        addBgBox(root, 0.72, 0.07, 0.2, sx * (roadInner + 0.52), baseY + 0.026, sz * roadMid + k * 0.52, stripeCol);
       }
       addBgBox(root, 0.1, 0.82, 0.1, sx * (roadInner - 0.18), baseY + 0.42, sz * (roadInner - 0.18), 0x3b424d);
       addBgBox(root, 0.2, 0.16, 0.2, sx * (roadInner - 0.18), baseY + 0.86, sz * (roadInner - 0.18), 0xfde68a, {

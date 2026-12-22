@@ -90,7 +90,7 @@ export function createDioramaBase(city: CityConfig, gridSize: number, tilePitch:
   const far = half + 0.96;
   if (city.id === 'kyoto') {
     addBox(root, span + 1.8, 0.16, 0.58, 0, -0.78, far + 0.05, 0x38a3a5, { castShadow: false });
-    addBox(root, 0.58, 0.16, span + 1.8, far + 0.05, -0.78, 0, 0x38a3a5, { castShadow: false });
+    addBox(root, 0.58, 0.16, span + 1.22, far + 0.05, -0.78, -0.29, 0x38a3a5, { castShadow: false });
     addStoneLantern(root, -rim, rim, 0.88);
     addStoneLantern(root, rim, -rim, 0.88);
     addVoxelTree(root, -rim - 0.1, -rim - 0.1, 0.68, [0xf9a8d4, 0xf472b6, 0xfce7f3], 0x5c3d2e, 0.78);
@@ -113,12 +113,12 @@ export function createDioramaBase(city: CityConfig, gridSize: number, tilePitch:
       emissiveIntensity: 1.05,
       castShadow: false
     });
-    addBox(root, 0.09, 0.08, span + 1.12, rim - 0.08, -0.02, 0, 0xf43f5e, {
+    addBox(root, 0.09, 0.08, span + 0.94, rim - 0.08, -0.02, 0, 0xf43f5e, {
       emissive: 0xf43f5e,
       emissiveIntensity: 1.05,
       castShadow: false
     });
-    addBox(root, 0.09, 0.08, span + 1.12, -rim + 0.08, -0.02, 0, 0x38bdf8, {
+    addBox(root, 0.09, 0.08, span + 0.94, -rim + 0.08, -0.02, 0, 0x38bdf8, {
       emissive: 0x38bdf8,
       emissiveIntensity: 1.05,
       castShadow: false
@@ -137,9 +137,9 @@ export function createDioramaBase(city: CityConfig, gridSize: number, tilePitch:
     }
   } else if (city.id === 'hongkong') {
     addBox(root, span + 0.4, 0.03, 0.16, 0, 0.005, half + 0.22, 0xd9a441, { castShadow: false });
-    addBox(root, 0.16, 0.03, span + 0.4, half + 0.22, 0.005, 0, 0xd9a441, { castShadow: false });
+    addBox(root, 0.16, 0.03, span + 0.24, half + 0.22, 0.005, -0.08, 0xd9a441, { castShadow: false });
     addBox(root, span + 1.8, 0.14, 0.62, 0, -0.78, far + 0.06, 0x0d9488, { castShadow: false });
-    addBox(root, 0.62, 0.14, span + 1.8, far + 0.06, -0.78, 0, 0x0d9488, { castShadow: false });
+    addBox(root, 0.62, 0.14, span + 1.18, far + 0.06, -0.78, -0.31, 0x0d9488, { castShadow: false });
     for (const [cx, cz] of [
       [-rim, -rim],
       [rim, -rim],
