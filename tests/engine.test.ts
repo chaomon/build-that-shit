@@ -2,9 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GRID_SIZE,
+  MAX_ACTIVE_NINJAS,
+  MAX_BEAR_STREAK,
   STOREHOUSE,
   TripleTownEngine,
+  UTILITY_DROUGHT_TURNS,
   getDailyChallengeConfig,
+  getPieceWeightsForTurn,
   isPlayable,
   mergeRequirement
 } from '../src/engine.ts';
@@ -541,4 +545,171 @@ test('getDailyChallengeConfig is deterministic per date string', () => {
   assert.deepEqual(a, b);
   assert.equal(a.label, 'DEC 21');
   assert.notEqual(a.seed, c.seed);
+});
+
+test('getPieceWeightsForTurn ramps smoothly, sums to 100, delays ninjas, and keeps bot > ninja', () => {
+  const turns = [0, 10, 25, 60, 120, 180, 240, 500];
+  for (const t of turns) {
+    const w = getPieceWeightsForTurn(t);
+    const total = Object.values(w).reduce((acc, v) => acc + v, 0);
+    assert.ok(Math.abs(total - 100) < 1e-9, `Turn ${t} sum was ${total}`);
+    assert.ok(w.bot > w.ninja, `Turn ${t} expected bot (${w.bot}) > ninja (${w.ninja})`);
+    if (t <= 25) {
+      assert.equal(w.ninja, 0, `Turn ${t} should have 0 ninja weight`);
+    }
+  }
+  const late = getPieceWeightsForTurn(240);
+  assert.equal(late.bear, 13.5);
+  assert.equal(late.ninja, 2.5);
+  assert.equal(late.bear + late.ninja, 16.0);
+  assert.deepEqual(getPieceWeightsForTurn(500), late);
+});
+
+test('bearStreak >= MAX_BEAR_STREAK blocks a 3rd consecutive enemy deal', () => {
+  assert.equal(MAX_BEAR_STREAK, 2);
+  // Find seeds landing inside the bear slice [0.766, 0.901) and ninja slice [0.901, 0.926) at turn 240.
+  const findSeed = (min: number, max: number): number => {
+    for (let seed = 1; seed < 100000; seed++) {
+      const f = ((Math.imul(1664525, seed) + 1013904223) >>> 0) / 0x100000000;
+      if (f >= min && f < max) return seed;
+    }
+    throw new Error('No seed found');
+  };
+  const ninjaSeed = findSeed(0.902, 0.925);
+  const testEng = new TripleTownEngine(1);
+  testEng.setBoardForTest([], 'b1', null);
+  const st = testEng.serialize();
+  st.stats.turns = 240;
+  st.bearStreak = MAX_BEAR_STREAK;
+  st.turnsSinceUtility = 0;
+  st.rngState = ninjaSeed;
+  testEng.hydrate(st);
+  testEng.useStorehouse();
+  const dealt = testEng.getCurrentPiece();
+  assert.notEqual(dealt, 'bear');
+  assert.notEqual(dealt, 'ninja');
+});
+
+test('active ninja cap converts extra ninja spawns into bears at turn 240', () => {
+  assert.equal(MAX_ACTIVE_NINJAS, 2);
+  // At turn 240, cumulative weights:
+  // b1(50.6) b2(17.5)->68.1 b3(6.0)->74.1 b4(2.5)->76.6 bear(13.5)->90.1 ninja(2.5)->92.6 crystal(3.2)->95.8 bot(4.2)->100
+  let ninjaSeed = 0;
+  for (let seed = 1; seed < 100000; seed++) {
+    const f = ((Math.imul(1664525, seed) + 1013904223) >>> 0) / 0x100000000;
+    if (f >= 0.905 && f < 0.923) {
+      ninjaSeed = seed;
+      break;
+    }
+  }
+  assert.ok(ninjaSeed > 0);
+
+  // With 1 ninja on board -> allowed to deal 2nd ninja
+  const e1 = new TripleTownEngine(1);
+  e1.setBoardForTest([{ r: 2, c: 2, kind: 'ninja' }], 'b1', null);
+  const s1 = e1.serialize();
+  s1.stats.turns = 240;
+  s1.bearStreak = 0;
+  s1.turnsSinceUtility = 0;
+  s1.rngState = ninjaSeed;
+  e1.hydrate(s1);
+  e1.useStorehouse();
+  assert.equal(e1.getCurrentPiece(), 'ninja');
+
+  // With 2 ninjas on board -> rerolls ninja slice into bear
+  const e2 = new TripleTownEngine(1);
+  e2.setBoardForTest(
+    [
+      { r: 2, c: 2, kind: 'ninja' },
+      { r: 3, c: 3, kind: 'ninja' }
+    ],
+    'b1',
+    null
+  );
+  const s2 = e2.serialize();
+  s2.stats.turns = 240;
+  s2.bearStreak = 0;
+  s2.turnsSinceUtility = 0;
+  s2.rngState = ninjaSeed;
+  e2.hydrate(s2);
+  e2.useStorehouse();
+  assert.equal(e2.getCurrentPiece(), 'bear');
+});
+
+test('anti-drought guard prefers bot when a ninja is active on board', () => {
+  assert.equal(UTILITY_DROUGHT_TURNS, 26);
+  // With ninja: roll < 0.7 -> 'bot'. Without ninja: roll < 0.5 -> 'crystal'.
+  // For roll in [0.1, 0.45): with ninja -> 'bot', without ninja -> 'crystal'.
+  let seedDiv = 0;
+  for (let seed = 1; seed < 100000; seed++) {
+    const f = ((Math.imul(1664525, seed) + 1013904223) >>> 0) / 0x100000000;
+    if (f >= 0.1 && f < 0.45) {
+      seedDiv = seed;
+      break;
+    }
+  }
+  assert.ok(seedDiv > 0);
+
+  const withNinja = new TripleTownEngine(1);
+  withNinja.setBoardForTest([{ r: 2, c: 2, kind: 'ninja' }], 'b1', null);
+  const sn = withNinja.serialize();
+  sn.turnsSinceUtility = UTILITY_DROUGHT_TURNS;
+  sn.rngState = seedDiv;
+  withNinja.hydrate(sn);
+  withNinja.useStorehouse();
+  assert.equal(withNinja.getCurrentPiece(), 'bot');
+
+  const noNinja = new TripleTownEngine(1);
+  noNinja.setBoardForTest([], 'b1', null);
+  const s0 = noNinja.serialize();
+  s0.turnsSinceUtility = UTILITY_DROUGHT_TURNS;
+  s0.rngState = seedDiv;
+  noNinja.hydrate(s0);
+  noNinja.useStorehouse();
+  assert.equal(noNinja.getCurrentPiece(), 'crystal');
+});
+
+test('useRandomRng assigns numeric rngState so undo reproduces the exact same dealt piece', () => {
+  const engine = new TripleTownEngine(1);
+  engine.useRandomRng();
+  engine.reset(true);
+  const snapBefore = engine.serialize();
+  assert.equal(typeof snapBefore.rngState, 'number');
+  assert.notEqual(snapBefore.rngState, 0);
+
+  const emptyCoord = (() => {
+    const b = engine.getBoard();
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        if (isPlayable(r, c) && b[r][c] === null) return { r, c };
+      }
+    }
+    throw new Error('No empty cell');
+  })();
+
+  engine.interact(emptyCoord.r, emptyCoord.c);
+  const firstDealt = engine.getCurrentPiece();
+  assert.equal(engine.undo(), true);
+  engine.interact(emptyCoord.r, emptyCoord.c);
+  assert.equal(engine.getCurrentPiece(), firstDealt);
+});
+
+test('bot cracking mountain awards 1500 pts and merging 3 shrine2 into chest awards 5000 pts', () => {
+  const engine = new TripleTownEngine(() => 0.1);
+  engine.setBoardForTest([{ r: 4, c: 4, kind: 'mountain' }], 'bot');
+  const resMtn = engine.interact(4, 4);
+  assert.equal(resMtn.ok, true);
+  assert.equal(resMtn.scoreDelta, 1500);
+  assert.equal(engine.getBoard()[4][4]?.kind, 'chest');
+
+  engine.setBoardForTest(
+    [
+      { r: 2, c: 2, kind: 'shrine2' },
+      { r: 2, c: 4, kind: 'shrine2' }
+    ],
+    'crystal'
+  );
+  const resChestMerge = engine.interact(2, 3);
+  assert.equal(resChestMerge.merges[0].resultKind, 'chest');
+  assert.equal(resChestMerge.merges[0].points, 5000);
 });

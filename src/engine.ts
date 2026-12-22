@@ -18,6 +18,53 @@ import type {
 export const GRID_SIZE = 6;
 export const STOREHOUSE: Coord = { r: 0, c: 0 };
 export const MAX_MULLIGANS = 3;
+export const MAX_BEAR_STREAK = 2;
+export const MAX_ACTIVE_NINJAS = 2;
+export const UTILITY_DROUGHT_TURNS = 26;
+
+const PIECE_ORDER: PieceKind[] = ['b1', 'b2', 'b3', 'b4', 'bear', 'ninja', 'crystal', 'bot'];
+
+const WEIGHT_ANCHORS: Array<{ turn: number; weights: Record<PieceKind, number> }> = [
+  {
+    turn: 0,
+    weights: { b1: 65.5, b2: 17.5, b3: 4.0, b4: 1.0, bear: 6.5, ninja: 0.0, crystal: 2.5, bot: 3.0 }
+  },
+  {
+    turn: 25,
+    weights: { b1: 60.5, b2: 17.5, b3: 4.5, b4: 1.5, bear: 9.5, ninja: 0.0, crystal: 3.0, bot: 3.5 }
+  },
+  {
+    turn: 120,
+    weights: { b1: 53.5, b2: 17.5, b3: 5.5, b4: 2.0, bear: 12.5, ninja: 2.0, crystal: 3.0, bot: 4.0 }
+  },
+  {
+    turn: 240,
+    weights: { b1: 50.6, b2: 17.5, b3: 6.0, b4: 2.5, bear: 13.5, ninja: 2.5, crystal: 3.2, bot: 4.2 }
+  }
+];
+
+export function getPieceWeightsForTurn(turn: number): Record<PieceKind, number> {
+  if (turn <= WEIGHT_ANCHORS[0].turn) {
+    return { ...WEIGHT_ANCHORS[0].weights };
+  }
+  const last = WEIGHT_ANCHORS[WEIGHT_ANCHORS.length - 1];
+  if (turn >= last.turn) {
+    return { ...last.weights };
+  }
+  for (let i = 0; i < WEIGHT_ANCHORS.length - 1; i++) {
+    const a = WEIGHT_ANCHORS[i];
+    const b = WEIGHT_ANCHORS[i + 1];
+    if (turn >= a.turn && turn <= b.turn) {
+      const t = (turn - a.turn) / (b.turn - a.turn);
+      const out = {} as Record<PieceKind, number>;
+      for (const k of PIECE_ORDER) {
+        out[k] = a.weights[k] + (b.weights[k] - a.weights[k]) * t;
+      }
+      return out;
+    }
+  }
+  return { ...last.weights };
+}
 
 const DAILY_CITIES: CityId[] = ['kyoto', 'tokyo', 'hongkong', 'nyc'];
 const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -117,7 +164,7 @@ export const MERGE_POINTS: Partial<Record<TileKind, number>> = {
   shrine1: 1000,
   shrine2: 5000,
   mountain: 1000,
-  chest: 10000,
+  chest: 5000,
   big_chest: 50000
 };
 
@@ -252,8 +299,9 @@ export class TripleTownEngine {
   }
 
   public useRandomRng(): void {
-    this.rngState = null;
-    this.rng = Math.random;
+    const seed = ((Math.floor(Math.random() * 0x100000000) ^ Date.now()) >>> 0) || 1;
+    this.rngState = seed;
+    this.rng = () => this.nextSeededFloat();
   }
 
   public serialize(): SerializedEngineState {
@@ -571,7 +619,7 @@ export class TripleTownEngine {
           chainCount: res.merges.length,
           trapsBears: trapped.map((t) => t.at),
           label: finalStep ? `Crack Peak → Chain ×${res.merges.length}!` : 'Crack Peak → Treasure!',
-          sublabel: '+2,500 pts'
+          sublabel: '+1,500 pts'
         };
       }
       const penalty = BOT_PENALTY[existing.kind] ?? 0;
@@ -828,7 +876,7 @@ export class TripleTownEngine {
 
     if (target.kind === 'mountain') {
       this.board[r][c] = { id: this.nextId++, kind: 'chest', isSuper: false };
-      this.stats.score += 2500;
+      this.stats.score += 1500;
       const merges = this.runMergeCascade(r, c, 0);
       return { merges, penalty: 0, placedKind: 'chest' };
     }
@@ -1144,50 +1192,53 @@ export class TripleTownEngine {
     return { trappedBears, tombstoneMerges };
   }
 
-  private dealNextPiece(): PieceKind {
-    const t = this.stats.turns;
-    const early = t < 20;
-    const mid = t >= 20 && t < 60;
+  private countActiveKind(kind: TileKind): number {
+    let count = 0;
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        if (!isPlayable(r, c)) continue;
+        if (this.board[r][c]?.kind === kind) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
 
-    // Anti-drought fairness guard: guarantee crystal or bot if player hasn't seen one in 26 turns
-    if (this.turnsSinceUtility >= 26) {
+  private dealNextPiece(): PieceKind {
+    const activeNinjas = this.countActiveKind('ninja');
+
+    // Anti-drought fairness guard: guarantee utility if player hasn't seen one in UTILITY_DROUGHT_TURNS
+    if (this.turnsSinceUtility >= UTILITY_DROUGHT_TURNS) {
       this.turnsSinceUtility = 0;
       this.bearStreak = 0;
-      return this.rng() < 0.62 ? 'crystal' : 'bot';
+      if (activeNinjas > 0) {
+        return this.rng() < 0.7 ? 'bot' : 'crystal';
+      }
+      return this.rng() < 0.5 ? 'crystal' : 'bot';
     }
 
-    const weights: Array<[PieceKind, number]> = early
-      ? [
-          ['b1', 64],
-          ['b2', 17],
-          ['b3', 4],
-          ['b4', 1],
-          ['bear', this.bearStreak >= 3 ? 0 : 7],
-          ['ninja', this.bearStreak >= 3 ? 0 : 1],
-          ['crystal', 3],
-          ['bot', 3]
-        ]
-      : mid
-        ? [
-            ['b1', 55],
-            ['b2', 17],
-            ['b3', 5],
-            ['b4', 2],
-            ['bear', this.bearStreak >= 3 ? 0 : 11],
-            ['ninja', this.bearStreak >= 3 ? 0 : 3],
-            ['crystal', 4],
-            ['bot', 3]
-          ]
-        : [
-            ['b1', 48],
-            ['b2', 17],
-            ['b3', 6],
-            ['b4', 2],
-            ['bear', this.bearStreak >= 3 ? 0 : 13],
-            ['ninja', this.bearStreak >= 3 ? 0 : 6],
-            ['crystal', 4],
-            ['bot', 4]
-          ];
+    const base = getPieceWeightsForTurn(this.stats.turns);
+    let bearWeight = base.bear;
+    let ninjaWeight = base.ninja;
+    if (this.bearStreak >= MAX_BEAR_STREAK) {
+      bearWeight = 0;
+      ninjaWeight = 0;
+    } else if (activeNinjas >= MAX_ACTIVE_NINJAS) {
+      bearWeight = base.bear + base.ninja;
+      ninjaWeight = 0;
+    }
+
+    const weights: Array<[PieceKind, number]> = [
+      ['b1', base.b1],
+      ['b2', base.b2],
+      ['b3', base.b3],
+      ['b4', base.b4],
+      ['bear', bearWeight],
+      ['ninja', ninjaWeight],
+      ['crystal', base.crystal],
+      ['bot', base.bot]
+    ];
 
     const total = weights.reduce((acc, [, w]) => acc + w, 0);
     let roll = this.rng() * total;
