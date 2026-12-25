@@ -82,6 +82,7 @@ const btnCityPrev = document.getElementById('btn-city-prev')!;
 const btnCityNext = document.getElementById('btn-city-next')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnNewRun = document.getElementById('btn-new-run')!;
+const currentPieceCard = document.getElementById('current-piece-card')!;
 const btnStorehouse = document.getElementById('btn-storehouse')!;
 const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
 const btnRotate = document.getElementById('btn-rotate')!;
@@ -248,21 +249,32 @@ function renderDockPieces(current: PieceKind, held: PieceKind | null, city: City
   if (held) {
     const hMeta = city.tiles[held];
     heldSwatch.classList.remove('empty');
+    btnStorehouse.classList.remove('is-empty');
     heldSwatch.style.background = hMeta.swatch;
     heldIcon.textContent = hMeta.icon;
     heldName.textContent = hMeta.name;
     heldRole.textContent = 'Tap or drag to swap';
   } else {
     heldSwatch.classList.add('empty');
+    btnStorehouse.classList.add('is-empty');
     heldSwatch.style.background = '';
     heldIcon.textContent = '📦';
     heldName.textContent = 'Hold Piece';
-    heldRole.textContent = 'Free swap · Enemies stay';
+    heldRole.textContent = 'Tap or drag here';
   }
 }
 
 function renderPreview(preview: PreviewInfo | null, coord: Coord | null, city: CityConfig): void {
-  previewBar.classList.remove('has-merge', 'has-trap');
+  previewBar.classList.remove('has-merge', 'has-trap', 'has-hold');
+
+  if (game.isHoveringHoldTarget()) {
+    const held = game.getHeldPiece();
+    previewBar.classList.add('has-hold');
+    previewText.textContent = held
+      ? `🔄 Release to Swap with ${city.tiles[held].name}`
+      : '📦 Release to Store in Hold Slot';
+    return;
+  }
 
   if (!preview || !coord) {
     previewText.textContent = game.isDraggingPiece()
@@ -606,6 +618,16 @@ function toggleSound(): void {
   game.audio.setEnabled(!game.audio.enabled);
   updateAudioButtons();
 }
+
+function triggerHoldPulse(): void {
+  for (const el of [btnStorehouse, currentPieceCard]) {
+    el.classList.remove('just-swapped');
+    void el.offsetWidth;
+    el.classList.add('just-swapped');
+  }
+}
+
+game.setHoldDropTarget(btnStorehouse, triggerHoldPulse);
 
 // Event Listeners
 btnCityPrev.addEventListener('click', () => selectCityByIndex(selectedCityIndex - 1));

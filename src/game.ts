@@ -138,6 +138,9 @@ export class BuildThatShitGame {
 
   private previewPillEl: HTMLDivElement;
   private nudgeBadgeEl: HTMLDivElement;
+  private holdDropEl: HTMLElement | null = null;
+  private isHoveringHold = false;
+  private onHoldSwapCallback: (() => void) | null = null;
 
   private hitPlanes: THREE.Mesh[] = [];
   private tileMeshes = new Map<number, THREE.Group>();
@@ -287,6 +290,49 @@ export class BuildThatShitGame {
     return this.isDragging;
   }
 
+  public setHoldDropTarget(el: HTMLElement | null, onSwap?: () => void): void {
+    this.holdDropEl = el;
+    this.onHoldSwapCallback = onSwap ?? null;
+  }
+
+  public isHoveringHoldTarget(): boolean {
+    return this.isHoveringHold;
+  }
+
+  public getHeldPiece(): PieceKind | null {
+    return this.engine.getHeldPiece();
+  }
+
+  public isCraneCarrying(): boolean {
+    return this.engine.getCraneCarry() !== null;
+  }
+
+  private isPointOverHold(clientX: number, clientY: number): boolean {
+    if (!this.holdDropEl || this.engine.getCraneCarry() !== null) return false;
+    const rect = this.holdDropEl.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+    return (
+      clientX >= rect.left - 10 &&
+      clientX <= rect.right + 10 &&
+      clientY >= rect.top - 18 &&
+      clientY <= rect.bottom + 14
+    );
+  }
+
+  private setHoveringHold(active: boolean): void {
+    const wasActive = this.isHoveringHold;
+    this.isHoveringHold = active;
+    if (this.holdDropEl) {
+      this.holdDropEl.classList.toggle('is-drop-target', active);
+    }
+    if (active && !wasActive) {
+      this.audio.playHover();
+      this.activeCoord = null;
+      this.ghostGroup.visible = false;
+      this.refreshPreviewAt(null);
+    }
+  }
+
   public canUndo(): boolean {
     return this.mode === 'playing' && this.engine.canUndo();
   }
@@ -426,6 +472,7 @@ export class BuildThatShitGame {
     this.isDragging = false;
     this.dragPointerId = null;
     this.dragMovedFar = false;
+    this.setHoveringHold(false);
     this.currentPreview = null;
     this.clearHighlights();
     this.clearCorneredRings();
@@ -442,6 +489,7 @@ export class BuildThatShitGame {
       this.mode = 'paused';
       this.isDragging = false;
       this.dragPointerId = null;
+      this.setHoveringHold(false);
       this.clearHighlights();
       this.clearGhost();
     } else if (this.mode === 'paused' && !paused) {
@@ -466,8 +514,10 @@ export class BuildThatShitGame {
     this.audio.playStore();
     this.isDragging = false;
     this.dragPointerId = null;
+    this.setHoveringHold(false);
     this.clearGhost();
     this.emitState();
+    this.onHoldSwapCallback?.();
     this.resetWaitingGhost(this.lastValidCoord);
   }
 
@@ -993,6 +1043,13 @@ export class BuildThatShitGame {
       if (!this.dragMovedFar && Math.hypot(e.clientX - this.dragStartClient.x, e.clientY - this.dragStartClient.y) > 10) {
         this.dragMovedFar = true;
       }
+      if (this.isPointOverHold(e.clientX, e.clientY)) {
+        this.setHoveringHold(true);
+        return;
+      }
+      if (this.isHoveringHold) {
+        this.setHoveringHold(false);
+      }
       const pickY = this.dragIsTouch && this.dragMovedFar ? e.clientY - 40 : e.clientY;
       const coord = this.pickCoord(e.clientX, pickY);
       const changed =
@@ -1037,11 +1094,17 @@ export class BuildThatShitGame {
       // Ignore release errors
     }
     const wasTouchOffset = this.dragIsTouch && this.dragMovedFar;
+    const dropOnHold = this.isHoveringHold || this.isPointOverHold(e.clientX, e.clientY);
     this.isDragging = false;
     this.dragPointerId = null;
     this.dragMovedFar = false;
+    this.setHoveringHold(false);
 
     if (this.mode !== 'playing') return;
+    if (dropOnHold) {
+      this.useHold();
+      return;
+    }
     const pickY = wasTouchOffset ? e.clientY - 40 : e.clientY;
     const coord = this.pickCoord(e.clientX, pickY) ?? this.activeCoord;
     if (coord) {
@@ -1063,6 +1126,7 @@ export class BuildThatShitGame {
     if (e.pointerId !== this.dragPointerId) return;
     this.isDragging = false;
     this.dragPointerId = null;
+    this.setHoveringHold(false);
     const fallback = this.lastValidCoord ?? this.findDefaultWaitingCoord(null);
     this.activeCoord = fallback;
     this.refreshPreviewAt(fallback);
