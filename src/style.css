@@ -872,6 +872,12 @@ html, body, #app {
   color: #ffffff;
 }
 
+.board-preview-pill.is-feature {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(125, 211, 252, 0.78);
+  color: #e0f2fe;
+}
+
 .storehouse-badge {
   position: absolute;
   top: 0;

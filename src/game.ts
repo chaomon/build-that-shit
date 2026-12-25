@@ -809,7 +809,7 @@ export class BuildThatShitGame {
   }
 
   private setGhostVisibleAt(coord: Coord | null, preview: PreviewInfo | null): void {
-    if (!coord || (preview && preview.mode === 'grant' && !this.isDragging)) {
+    if (!coord || preview?.inspectedFeature || (preview && preview.mode === 'grant' && !this.isDragging)) {
       this.ghostGroup.visible = false;
       return;
     }
@@ -1652,13 +1652,21 @@ export class BuildThatShitGame {
     // World-projected Floating Merge/Seal/Crane/Grant Pill + First-Run Nudge
     if (this.mode === 'playing') {
       const p = this.currentPreview;
-      if (this.activeCoord && p && p.valid && this.shouldShowBoardPill(p)) {
+      if (this.activeCoord && p && (p.valid || p.inspectedFeature) && this.shouldShowBoardPill(p)) {
         const wp = this.coordToWorld(this.activeCoord.r, this.activeCoord.c);
         this.tmpVec.set(wp.x, this.isDragging ? 1.85 : 1.55, wp.z).project(this.camera);
         const px = (this.tmpVec.x * 0.5 + 0.5) * cw;
         const py = (-this.tmpVec.y * 0.5 + 0.5) * ch;
         this.previewPillEl.textContent = this.formatBoardPillText(p);
-        this.previewPillEl.className = `board-preview-pill${p.trapsHazards.length > 0 ? ' is-trap' : p.isSuper || p.chainCount > 1 ? ' is-super' : ''}`;
+        this.previewPillEl.className = `board-preview-pill${
+          p.inspectedFeature
+            ? ' is-feature'
+            : p.trapsHazards.length > 0
+              ? ' is-trap'
+              : p.isSuper || p.chainCount > 1
+                ? ' is-super'
+                : ''
+        }`;
         this.previewPillEl.style.transform = `translate(${px}px, ${py}px) translate(-50%, -100%)`;
         this.nudgeBadgeEl.classList.add('hidden');
       } else {
@@ -1682,6 +1690,7 @@ export class BuildThatShitGame {
 
   private shouldShowBoardPill(p: PreviewInfo): boolean {
     return (
+      Boolean(p.inspectedFeature) ||
       p.mergeCoords.length >= 3 ||
       p.trapsHazards.length > 0 ||
       p.mode === 'grant' ||
@@ -1694,6 +1703,12 @@ export class BuildThatShitGame {
   }
 
   private formatBoardPillText(p: PreviewInfo): string {
+    if (p.inspectedFeature) {
+      if (p.inspectedFeature === 'water') return '🌊 Koi Pond · Merge beside +35%';
+      if (p.inspectedFeature === 'harbor') return '⚓ Harbor Water · Non-buildable';
+      if (p.inspectedFeature === 'crossing') return '🚦 Crossing · Merge beside +40%';
+      return '🌳 Central Park · Merge beside +25%';
+    }
     if (p.mode === 'grant') {
       return `🏛 ${p.label.match(/\+[\d,]+/)?.[0] ?? '+20k'}`;
     }

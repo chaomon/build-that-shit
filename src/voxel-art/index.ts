@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoardFeatureKind, CityBoardLayout, CityConfig, CityId, TileKind } from '../types';
+import type { BoardFeatureCell, BoardFeatureKind, CityBoardLayout, CityConfig, CityId, TileKind } from '../types';
 import { buildHongKongTile } from './hongkong';
 import { buildKyotoTile } from './kyoto';
 import { buildNycTile } from './nyc';
@@ -9,78 +9,275 @@ import { buildTokyoTile } from './tokyo';
 export { addBox, getVoxelMat } from './primitives';
 export { createCitySurround, type SurroundUpdater } from './surround';
 
-function buildFeatureTile(
+type FeatureGroup = {
+  kind: BoardFeatureKind;
+  cells: BoardFeatureCell[];
+};
+
+function groupContiguousFeatures(features: BoardFeatureCell[]): FeatureGroup[] {
+  const byKey = new Map<string, BoardFeatureCell>();
+  for (const f of features) {
+    byKey.set(`${f.r},${f.c}`, f);
+  }
+  const visited = new Set<string>();
+  const groups: FeatureGroup[] = [];
+
+  for (const start of features) {
+    const startKey = `${start.r},${start.c}`;
+    if (visited.has(startKey)) continue;
+    visited.add(startKey);
+    const queue: BoardFeatureCell[] = [start];
+    const cells: BoardFeatureCell[] = [];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      cells.push(cur);
+      for (const [dr, dc] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1]
+      ]) {
+        const key = `${cur.r + dr},${cur.c + dc}`;
+        if (visited.has(key)) continue;
+        const next = byKey.get(key);
+        if (next && next.kind === start.kind) {
+          visited.add(key);
+          queue.push(next);
+        }
+      }
+    }
+    groups.push({ kind: start.kind, cells });
+  }
+  return groups;
+}
+
+function buildFeatureGroup(
   root: THREE.Group,
-  kind: BoardFeatureKind,
-  wx: number,
-  wz: number,
-  padSize: number
+  group: FeatureGroup,
+  layout: CityBoardLayout,
+  tilePitch: number
 ): void {
-  if (kind === 'water') {
-    // Kyoto Zen Koi Pond tile: recessed stone basin + jade water + lily pad + pink lotus!
-    addBox(root, padSize, 0.14, padSize, wx, -0.09, wz, 0x9b9589, { castShadow: false, receiveShadow: true });
-    addBox(root, padSize - 0.18, 0.1, padSize - 0.18, wx, -0.05, wz, 0x38a3a5, {
+  const minR = Math.min(...group.cells.map((f) => f.r));
+  const maxR = Math.max(...group.cells.map((f) => f.r));
+  const minC = Math.min(...group.cells.map((f) => f.c));
+  const maxC = Math.max(...group.cells.map((f) => f.c));
+
+  const spanW = (maxC - minC + 1) * tilePitch - 0.12;
+  const spanD = (maxR - minR + 1) * tilePitch - 0.12;
+  const cx = ((minC + maxC) / 2 - (layout.cols - 1) / 2) * tilePitch;
+  const cz = ((minR + maxR) / 2 - (layout.rows - 1) / 2) * tilePitch;
+
+  if (group.kind === 'water') {
+    // Seamless multi-tile Kyoto Zen Koi Pond (zero seam between cells!)
+    const rimT = 0.16;
+    const rimCol = 0x9b9487;
+    // Continuous deep jade water basin (top = -0.015)
+    addBox(root, spanW - rimT, 0.1, spanD - rimT, cx, -0.065, cz, 0x2b8f94, {
       castShadow: false,
       receiveShadow: false
     });
-    addBox(root, 0.42, 0.05, 0.38, wx - 0.24, 0.02, wz - 0.2, 0x40916c, { castShadow: false });
-    addBox(root, 0.2, 0.12, 0.2, wx - 0.2, 0.08, wz - 0.2, 0xf9a8d4, { castShadow: false });
-    // Tiny bright koi fish accent
-    addBox(root, 0.28, 0.06, 0.12, wx + 0.22, 0.015, wz + 0.24, 0xf97316, { castShadow: false });
-    addBox(root, 0.1, 0.07, 0.14, wx + 0.3, 0.02, wz + 0.24, 0xfaf0dc, { castShadow: false });
-    // Subtle corner pond rock
-    addBox(root, 0.32, 0.22, 0.26, wx + 0.42, 0.06, wz - 0.4, 0x78716c, { castShadow: false });
-  } else if (kind === 'harbor') {
-    // Hong Kong Waterfront Notched Cutout: deep jade harbor water + wooden pier pilings!
-    addBox(root, padSize + 0.08, 0.2, padSize + 0.08, wx, -0.22, wz, 0x1b7a75, {
+    // Shallow aqua edge highlight strips tucked just inside stone rim (top = -0.012)
+    addBox(root, spanW - rimT - 0.08, 0.01, 0.12, cx, -0.017, cz - spanD / 2 + rimT + 0.04, 0x4db6b3, {
+      castShadow: false
+    });
+    addBox(root, spanW - rimT - 0.08, 0.01, 0.12, cx, -0.017, cz + spanD / 2 - rimT - 0.04, 0x4db6b3, {
+      castShadow: false
+    });
+    // Continuous stone coping rim (4 non-overlapping bars, top = +0.055)
+    addBox(root, spanW, 0.14, rimT, cx, -0.015, cz - spanD / 2 + rimT / 2, rimCol, { castShadow: false });
+    addBox(root, spanW, 0.14, rimT, cx, -0.015, cz + spanD / 2 - rimT / 2, rimCol, { castShadow: false });
+    addBox(root, rimT, 0.14, spanD - rimT * 2, cx - spanW / 2 + rimT / 2, -0.015, cz, rimCol, { castShadow: false });
+    addBox(root, rimT, 0.14, spanD - rimT * 2, cx + spanW / 2 - rimT / 2, -0.015, cz, rimCol, { castShadow: false });
+
+    // Mossy stone boulders hugging top & bottom corners of the pond
+    addBox(root, 0.36, 0.24, 0.3, cx - 0.38, 0.06, cz - spanD / 2 + 0.34, 0x78716c, { castShadow: false });
+    addBox(root, 0.24, 0.1, 0.22, cx - 0.34, 0.18, cz - spanD / 2 + 0.34, 0x52b788, { castShadow: false });
+    addBox(root, 0.32, 0.2, 0.26, cx + 0.38, 0.04, cz + spanD / 2 - 0.34, 0x78716c, { castShadow: false });
+
+    // Floating lily pads & pink lotus blossoms in north and south lobes
+    const padSpots: Array<[number, number, boolean]> = [
+      [cx + 0.24, cz - spanD * 0.26, true],
+      [cx - 0.22, cz + spanD * 0.27, true],
+      [cx + 0.26, cz + spanD * 0.18, false]
+    ];
+    for (const [px, pz, withFlower] of padSpots) {
+      addBox(root, 0.38, 0.025, 0.34, px, -0.008, pz, 0x40916c, { castShadow: false });
+      if (withFlower) {
+        addBox(root, 0.18, 0.08, 0.18, px, 0.032, pz, 0xf9a8d4, { castShadow: false });
+        addBox(root, 0.08, 0.05, 0.08, px, 0.075, pz, 0xfef08a, { castShadow: false });
+      }
+    }
+
+    // Two bright orange/cream koi fish swimming smoothly in opposite lobes
+    const addPondKoi = (kx: number, kz: number, yaw: number) => {
+      const k = new THREE.Group();
+      k.position.set(kx, -0.006, kz);
+      k.rotation.y = yaw;
+      addBox(k, 0.3, 0.035, 0.12, 0, 0, 0, 0xf97316, { castShadow: false });
+      addBox(k, 0.12, 0.04, 0.13, 0.08, 0.003, 0, 0xfaf0dc, { castShadow: false });
+      addBox(k, 0.12, 0.025, 0.09, -0.18, 0, 0, 0xf97316, { castShadow: false });
+      root.add(k);
+    };
+    addPondKoi(cx - 0.18, cz - spanD * 0.2, 0.45);
+    addPondKoi(cx + 0.18, cz + spanD * 0.31, -2.5);
+
+    // Miniature arched vermilion wooden footbridge spanning horizontally across the center
+    const bridgeW = spanW + 0.14;
+    addBox(root, bridgeW, 0.08, 0.62, cx, 0.14, cz, 0xb89c82, { castShadow: false });
+    addBox(root, bridgeW * 0.56, 0.05, 0.64, cx, 0.19, cz, 0xc7ac91, { castShadow: false });
+    for (const sz of [-0.28, 0.28]) {
+      addBox(root, bridgeW, 0.08, 0.07, cx, 0.31, cz + sz, 0xc93b2b, { castShadow: false });
+      for (const sx of [-bridgeW / 2 + 0.1, 0, bridgeW / 2 - 0.1]) {
+        addBox(root, 0.09, 0.32, 0.09, cx + sx, 0.3, cz + sz, 0x991b1b, { castShadow: false });
+      }
+    }
+  } else if (group.kind === 'harbor') {
+    // Seamless recessed Hong Kong harbor water cutout (top = -0.045, clearly below playable 0.00!)
+    addBox(root, spanW + 0.08, 0.2, spanD + 0.08, cx, -0.145, cz, 0x1b6f6a, {
       castShadow: false,
       receiveShadow: false
     });
-    addBox(root, 0.16, 0.34, 0.16, wx - 0.56, -0.02, wz - 0.56, 0x7c4d35, { castShadow: false });
-    addBox(root, 0.16, 0.34, 0.16, wx + 0.56, -0.02, wz + 0.56, 0x7c4d35, { castShadow: false });
-    addBox(root, 0.46, 0.04, 0.16, wx, -0.1, wz + 0.1, 0x99d1cd, { castShadow: false });
-  } else if (kind === 'crossing') {
-    // Tokyo Shibuya Scramble Crossing: dark asphalt + glowing crosswalk stripes + neon corner bollards!
-    addBox(root, padSize, 0.12, padSize, wx, -0.06, wz, 0x1e293b, {
+    // Pale sea-foam trim bars (top = -0.036)
+    addBox(root, spanW - 0.12, 0.016, 0.12, cx, -0.044, cz - spanD / 2 + 0.12, 0x99d1cd, { castShadow: false });
+    addBox(root, spanW - 0.12, 0.016, 0.12, cx, -0.044, cz + spanD / 2 - 0.12, 0x99d1cd, { castShadow: false });
+    addBox(root, 0.12, 0.016, spanD - 0.28, cx - spanW / 2 + 0.12, -0.044, cz, 0x99d1cd, { castShadow: false });
+
+    // Wooden pier fender beams, corner pilings & yellow/black harbor bollards on playable sides
+    const harborSet = new Set(group.cells.map((c) => `${c.r},${c.c}`));
+    for (const cell of group.cells) {
+      const wx = (cell.c - (layout.cols - 1) / 2) * tilePitch;
+      const wz = (cell.r - (layout.rows - 1) / 2) * tilePitch;
+      const off = tilePitch / 2 - 0.1;
+      const sides: Array<[number, number, number, number, number, number]> = [
+        [0, -1, wx, wz - off, tilePitch - 0.14, 0.12],
+        [0, 1, wx, wz + off, tilePitch - 0.14, 0.12],
+        [-1, 0, wx - off, wz, 0.12, tilePitch - 0.14],
+        [1, 0, wx + off, wz, 0.12, tilePitch - 0.14]
+      ];
+      for (const [dr, dc, bx, bz, bw, bd] of sides) {
+        const nr = cell.r + dc;
+        const nc = cell.c + dr;
+        const inBounds = nr >= 0 && nr < layout.rows && nc >= 0 && nc < layout.cols;
+        if (inBounds && !harborSet.has(`${nr},${nc}`)) {
+          addBox(root, bw, 0.14, bd, bx, 0.02, bz, 0x7c4d35, { castShadow: false });
+          // Yellow/black harbor mooring bollard
+          addBox(root, 0.14, 0.18, 0.14, bx, 0.14, bz, 0x1e293b, { castShadow: false });
+          addBox(root, 0.16, 0.08, 0.16, bx, 0.24, bz, 0xfacc15, { castShadow: false });
+        }
+      }
+    }
+
+    // Timber corner pilings
+    addBox(root, 0.18, 0.34, 0.18, cx - spanW / 2 + 0.18, 0.04, cz - spanD / 2 + 0.18, 0x5c3825, { castShadow: false });
+    addBox(root, 0.18, 0.34, 0.18, cx + spanW / 2 - 0.18, 0.04, cz + spanD / 2 - 0.18, 0x5c3825, { castShadow: false });
+
+    // Moored miniature wooden sampan boat in multi-tile harbor cove!
+    if (group.cells.length >= 2) {
+      const boat = new THREE.Group();
+      boat.position.set(cx + 0.06, -0.02, cz);
+      boat.rotation.y = Math.PI / 2 - 0.15;
+      addBox(boat, 1.38, 0.14, 0.56, 0, 0.07, 0, 0x7c4d35, { castShadow: false });
+      addBox(boat, 1.12, 0.08, 0.42, 0, 0.15, 0, 0xa47148, { castShadow: false });
+      addBox(boat, 0.68, 0.22, 0.48, -0.06, 0.24, 0, 0xc24943, { castShadow: false }); // muted red canopy
+      addBox(boat, 0.72, 0.06, 0.44, -0.06, 0.36, 0, 0xfacc15, { castShadow: false });
+      root.add(boat);
+    }
+  } else if (group.kind === 'crossing') {
+    // Tokyo Shibuya Scramble Crossing: unmistakable permanent street intersection!
+    addBox(root, spanW, 0.12, spanD, cx, -0.072, cz, 0x1e293b, {
       castShadow: false,
       receiveShadow: true
     });
+    // White crosswalk zebra bars (top = +0.005)
     for (let i = -2; i <= 2; i++) {
-      addBox(root, 0.14, 0.03, padSize - 0.34, wx + i * 0.26, 0.015, wz, 0xe2e8f0, {
+      addBox(root, 0.13, 0.014, spanD - 0.34, cx + i * 0.25, -0.002, cz, 0xe2e8f0, {
         emissive: 0x94a3b8,
         emissiveIntensity: 0.22,
         castShadow: false
       });
     }
-    const diag = addBox(root, 0.14, 0.035, padSize - 0.28, wx, 0.022, wz, 0x38bdf8, {
-      emissive: 0x38bdf8,
-      emissiveIntensity: 0.65,
-      castShadow: false
-    });
-    diag.rotation.y = Math.PI / 4;
+    // Glowing cyan X-scramble diagonals (top = +0.009, zero z-fight!)
+    for (const ang of [Math.PI / 4, -Math.PI / 4]) {
+      const diag = addBox(root, 0.13, 0.016, spanD - 0.24, cx, 0.001, cz, 0x38bdf8, {
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.72,
+        castShadow: false
+      });
+      diag.rotation.y = ang;
+    }
+    // 4 glowing corner neon bollards
+    const offX = spanW / 2 - 0.11;
+    const offZ = spanD / 2 - 0.11;
     for (const [sx, sz, col] of [
       [-1, -1, 0x38bdf8],
       [1, -1, 0xf43f5e],
       [-1, 1, 0xf43f5e],
       [1, 1, 0x38bdf8]
     ] as Array<[number, number, number]>) {
-      const off = padSize / 2 - 0.12;
-      addBox(root, 0.12, 0.28, 0.12, wx + sx * off, 0.14, wz + sz * off, col, {
+      addBox(root, 0.12, 0.28, 0.12, cx + sx * offX, 0.14, cz + sz * offZ, col, {
         emissive: col,
         emissiveIntensity: 0.9,
         castShadow: false
       });
     }
+    // 2 diagonally opposite miniature pedestrian traffic signal poles (top = +0.72)
+    for (const [sx, sz, lightCol] of [
+      [-1, -1, 0x38bdf8],
+      [1, 1, 0xf43f5e]
+    ] as Array<[number, number, number]>) {
+      const px = cx + sx * (offX - 0.02);
+      const pz = cz + sz * (offZ - 0.02);
+      addBox(root, 0.07, 0.7, 0.07, px, 0.35, pz, 0x334155, { castShadow: false });
+      addBox(root, 0.22, 0.16, 0.14, px, 0.64, pz, 0x0f172a, { castShadow: false });
+      addBox(root, 0.12, 0.1, 0.16, px, 0.64, pz, lightCol, {
+        emissive: lightCol,
+        emissiveIntensity: 1.2,
+        castShadow: false
+      });
+    }
   } else {
-    // NYC Central Park Strip: lush lawn + mini park trees + sandy edge + wooden bench!
-    addBox(root, padSize, 0.12, padSize, wx, -0.06, wz, 0x5d8b4b, {
+    // Seamless 3-tile NYC Central Park strip (zero seams between tiles!)
+    addBox(root, spanW, 0.12, spanD, cx, -0.048, cz, 0x5c8b49, {
       castShadow: false,
       receiveShadow: true
     });
-    addBox(root, padSize - 0.14, 0.05, 0.26, wx, 0.02, wz + 0.42, 0xcbbf9e, { castShadow: false });
-    addVoxelTree(root, wx - 0.32, wz - 0.18, 0.02, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.42);
-    addVoxelTree(root, wx + 0.34, wz - 0.22, 0.02, [0xd97706, 0xb88b4b, 0x6ab04c], 0x5c3d2e, 0.36);
-    addBox(root, 0.42, 0.1, 0.14, wx + 0.04, 0.09, wz + 0.36, 0x7c5a42, { castShadow: false });
+    // Low dark wrought-iron perimeter fence (4 non-overlapping edge bars, top = +0.20)
+    const fCol = 0x2d333b;
+    addBox(root, spanW - 0.06, 0.05, 0.05, cx, 0.14, cz - spanD / 2 + 0.05, fCol, { castShadow: false });
+    addBox(root, spanW - 0.06, 0.05, 0.05, cx, 0.14, cz + spanD / 2 - 0.05, fCol, { castShadow: false });
+    addBox(root, 0.05, 0.05, spanD - 0.14, cx - spanW / 2 + 0.05, 0.14, cz, fCol, { castShadow: false });
+    addBox(root, 0.05, 0.05, spanD - 0.14, cx + spanW / 2 - 0.05, 0.14, cz, fCol, { castShadow: false });
+    for (const fx of [cx - spanW / 2 + 0.05, cx - spanW / 6, cx + spanW / 6, cx + spanW / 2 - 0.05]) {
+      for (const fz of [cz - spanD / 2 + 0.05, cz + spanD / 2 - 0.05]) {
+        addBox(root, 0.09, 0.2, 0.09, fx, 0.1, fz, fCol, { castShadow: false });
+      }
+    }
+
+    // Continuous sandy gravel footpath running end-to-end (top = +0.024)
+    addBox(root, spanW - 0.24, 0.016, 0.34, cx, 0.016, cz + 0.32, 0xcbbf9e, { castShadow: false });
+
+    // Center recessed park pond / fountain (rim top = +0.038, water top = +0.032)
+    addBox(root, 1.38, 0.026, 0.72, cx, 0.025, cz - 0.22, 0xb8b2a6, { castShadow: false });
+    addBox(root, 1.18, 0.02, 0.54, cx, 0.022, cz - 0.22, 0x3b8ea5, { castShadow: false });
+    addBox(root, 0.16, 0.16, 0.16, cx, 0.09, cz - 0.22, 0xd6d3d1, { castShadow: false });
+    addBox(root, 0.12, 0.1, 0.12, cx, 0.2, cz - 0.22, 0xbae6fd, {
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.45,
+      castShadow: false
+    });
+
+    // Two miniature wooden benches flanking the center path
+    for (const bx of [cx - 1.1, cx + 1.1]) {
+      addBox(root, 0.5, 0.1, 0.16, bx, 0.07, cz + 0.38, 0x7c5a42, { castShadow: false });
+      addBox(root, 0.5, 0.09, 0.06, bx, 0.14, cz + 0.44, 0x6b4b35, { castShadow: false });
+    }
+
+    // 5 lush layered green & golden-autumn park trees
+    addVoxelTree(root, cx - 1.9, cz - 0.26, 0.02, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.46);
+    addVoxelTree(root, cx - 1.3, cz - 0.34, 0.02, [0xd97706, 0xb88b4b, 0x82b366], 0x5c3d2e, 0.38);
+    addVoxelTree(root, cx - 0.92, cz + 0.02, 0.02, [0x4e944f, 0x6ab04c], 0x5c3d2e, 0.34);
+    addVoxelTree(root, cx + 1.25, cz - 0.28, 0.02, [0xb88b4b, 0xd97706, 0x6ab04c], 0x5c3d2e, 0.42);
+    addVoxelTree(root, cx + 1.9, cz - 0.2, 0.02, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.44);
   }
 }
 
@@ -108,7 +305,8 @@ export function createDioramaBase(city: CityConfig, layout: CityBoardLayout, til
     castShadow: false,
     receiveShadow: true
   });
-  addBox(root, spanX + 1.24, 0.24, spanZ + 1.24, 0, -0.15, 0, city.curbColor, {
+  // Recessed curb so dark grout gaps between playable lots read crisply
+  addBox(root, spanX + 1.24, 0.2, spanZ + 1.24, 0, -0.17, 0, city.curbColor, {
     castShadow: false,
     receiveShadow: true
   });
@@ -117,22 +315,36 @@ export function createDioramaBase(city: CityConfig, layout: CityBoardLayout, til
     receiveShadow: true
   });
 
-  const padSize = tilePitch - 0.1;
+  // Slightly lighter inner tabletop bevel tints so playable lots clearly look buildable
+  const lightBevel = new THREE.Color(city.boardTileLight)
+    .offsetHSL(0, 0, city.isNight ? 0.035 : 0.025)
+    .getHex();
+  const darkBevel = new THREE.Color(city.boardTileDark)
+    .offsetHSL(0, 0, city.isNight ? 0.035 : 0.025)
+    .getHex();
+
+  const padSize = tilePitch - 0.16;
   for (let r = 0; r < layout.rows; r++) {
     for (let c = 0; c < layout.cols; c++) {
+      if (featureMap.has(`${r},${c}`)) continue;
       const wx = (c - (layout.cols - 1) / 2) * tilePitch;
       const wz = (r - (layout.rows - 1) / 2) * tilePitch;
-      const feature = featureMap.get(`${r},${c}`);
-      if (feature) {
-        buildFeatureTile(root, feature, wx, wz, padSize);
-      } else {
-        const isLight = (r + c) % 2 === 0;
-        addBox(root, padSize, 0.12, padSize, wx, -0.06, wz, isLight ? city.boardTileLight : city.boardTileDark, {
-          castShadow: false,
-          receiveShadow: true
-        });
-      }
+      const isLight = (r + c) % 2 === 0;
+      addBox(root, padSize, 0.1, padSize, wx, -0.05, wz, isLight ? city.boardTileLight : city.boardTileDark, {
+        castShadow: false,
+        receiveShadow: true
+      });
+      addBox(root, padSize - 0.18, 0.012, padSize - 0.18, wx, -0.003, wz, isLight ? lightBevel : darkBevel, {
+        castShadow: false,
+        receiveShadow: true
+      });
     }
+  }
+
+  // Render contiguous same-kind feature cells as seamless unified multi-tile landmarks
+  const featureGroups = groupContiguousFeatures(layout.features);
+  for (const fg of featureGroups) {
+    buildFeatureGroup(root, fg, layout, tilePitch);
   }
 
   const rimX = halfX + 0.68;
