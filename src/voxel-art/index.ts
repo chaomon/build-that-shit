@@ -332,35 +332,65 @@ function buildFeatureGroup(
   } else {
     // NYC "O" Central Park recessed cleanly inside the Midtown stone/amber inner border!
     const topY = -0.18;
+    const isVertical = spanD > spanW;
     addBox(root, spanW + 0.02, 0.94, spanD + 0.02, cx, topY - 0.47, cz, 0x5c8b49, {
       castShadow: false,
       receiveShadow: true
     });
-    // Continuous sandy gravel footpath running end-to-end inside the courtyard
-    addBox(root, spanW - 0.18, 0.016, 0.3, cx, topY + 0.01, cz + 0.24, 0xcbbf9e, { castShadow: false });
 
-    // Center recessed park pond / fountain
-    addBox(root, 1.28, 0.026, 0.56, cx, topY + 0.015, cz - 0.18, 0xb8b2a6, { castShadow: false });
-    addBox(root, 1.1, 0.02, 0.42, cx, topY + 0.018, cz - 0.18, 0x3b8ea5, { castShadow: false });
-    addBox(root, 0.15, 0.16, 0.15, cx, topY + 0.09, cz - 0.18, 0xd6d3d1, { castShadow: false });
-    addBox(root, 0.12, 0.1, 0.12, cx, topY + 0.2, cz - 0.18, 0xbae6fd, {
-      emissive: 0x38bdf8,
-      emissiveIntensity: 0.45,
-      castShadow: false
-    });
+    if (isVertical) {
+      // North–south sandy gravel footpath running end-to-end inside the courtyard
+      addBox(root, 0.28, 0.016, spanD - 0.18, cx + 0.24, topY + 0.01, cz, 0xcbbf9e, { castShadow: false });
 
-    // Two miniature wooden benches flanking the path
-    for (const bx of [cx - 1.05, cx + 1.05]) {
-      addBox(root, 0.46, 0.1, 0.15, bx, topY + 0.06, cz + 0.28, 0x7c5a42, { castShadow: false });
-      addBox(root, 0.46, 0.08, 0.06, bx, topY + 0.13, cz + 0.34, 0x6b4b35, { castShadow: false });
+      // Center recessed park pond / fountain
+      addBox(root, 0.56, 0.026, 1.18, cx - 0.14, topY + 0.015, cz, 0xb8b2a6, { castShadow: false });
+      addBox(root, 0.42, 0.02, 1.02, cx - 0.14, topY + 0.018, cz, 0x3b8ea5, { castShadow: false });
+      addBox(root, 0.15, 0.16, 0.15, cx - 0.14, topY + 0.09, cz, 0xd6d3d1, { castShadow: false });
+      addBox(root, 0.12, 0.1, 0.12, cx - 0.14, topY + 0.2, cz, 0xbae6fd, {
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.45,
+        castShadow: false
+      });
+
+      // Two miniature wooden benches flanking the path
+      for (const bz of [cz - 1.05, cz + 1.05]) {
+        addBox(root, 0.15, 0.1, 0.44, cx + 0.28, topY + 0.06, bz, 0x7c5a42, { castShadow: false });
+        addBox(root, 0.06, 0.08, 0.44, cx + 0.34, topY + 0.13, bz, 0x6b4b35, { castShadow: false });
+      }
+
+      // 5 compact green & golden-autumn park trees neatly inside the north–south strip
+      addVoxelTree(root, cx - 0.18, cz - 1.72, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.4);
+      addVoxelTree(root, cx - 0.22, cz - 1.18, topY + 0.01, [0xd97706, 0xb88b4b, 0x82b366], 0x5c3d2e, 0.34);
+      addVoxelTree(root, cx + 0.22, cz + 0.04, topY + 0.01, [0x4e944f, 0x6ab04c], 0x5c3d2e, 0.3);
+      addVoxelTree(root, cx - 0.2, cz + 1.15, topY + 0.01, [0xb88b4b, 0xd97706, 0x6ab04c], 0x5c3d2e, 0.36);
+      addVoxelTree(root, cx - 0.16, cz + 1.72, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.38);
+    } else {
+      // Continuous sandy gravel footpath running end-to-end inside the courtyard
+      addBox(root, spanW - 0.18, 0.016, 0.3, cx, topY + 0.01, cz + 0.24, 0xcbbf9e, { castShadow: false });
+
+      // Center recessed park pond / fountain
+      addBox(root, 1.28, 0.026, 0.56, cx, topY + 0.015, cz - 0.18, 0xb8b2a6, { castShadow: false });
+      addBox(root, 1.1, 0.02, 0.42, cx, topY + 0.018, cz - 0.18, 0x3b8ea5, { castShadow: false });
+      addBox(root, 0.15, 0.16, 0.15, cx, topY + 0.09, cz - 0.18, 0xd6d3d1, { castShadow: false });
+      addBox(root, 0.12, 0.1, 0.12, cx, topY + 0.2, cz - 0.18, 0xbae6fd, {
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.45,
+        castShadow: false
+      });
+
+      // Two miniature wooden benches flanking the path
+      for (const bx of [cx - 1.05, cx + 1.05]) {
+        addBox(root, 0.46, 0.1, 0.15, bx, topY + 0.06, cz + 0.28, 0x7c5a42, { castShadow: false });
+        addBox(root, 0.46, 0.08, 0.06, bx, topY + 0.13, cz + 0.34, 0x6b4b35, { castShadow: false });
+      }
+
+      // 5 lush layered green & golden-autumn park trees
+      addVoxelTree(root, cx - 1.72, cz - 0.18, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.44);
+      addVoxelTree(root, cx - 1.18, cz - 0.24, topY + 0.01, [0xd97706, 0xb88b4b, 0x82b366], 0x5c3d2e, 0.38);
+      addVoxelTree(root, cx - 0.85, cz + 0.04, topY + 0.01, [0x4e944f, 0x6ab04c], 0x5c3d2e, 0.32);
+      addVoxelTree(root, cx + 1.15, cz - 0.2, topY + 0.01, [0xb88b4b, 0xd97706, 0x6ab04c], 0x5c3d2e, 0.4);
+      addVoxelTree(root, cx + 1.72, cz - 0.16, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.42);
     }
-
-    // 5 lush layered green & golden-autumn park trees
-    addVoxelTree(root, cx - 1.72, cz - 0.18, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.44);
-    addVoxelTree(root, cx - 1.18, cz - 0.24, topY + 0.01, [0xd97706, 0xb88b4b, 0x82b366], 0x5c3d2e, 0.38);
-    addVoxelTree(root, cx - 0.85, cz + 0.04, topY + 0.01, [0x4e944f, 0x6ab04c], 0x5c3d2e, 0.32);
-    addVoxelTree(root, cx + 1.15, cz - 0.2, topY + 0.01, [0xb88b4b, 0xd97706, 0x6ab04c], 0x5c3d2e, 0.4);
-    addVoxelTree(root, cx + 1.72, cz - 0.16, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.42);
   }
 }
 

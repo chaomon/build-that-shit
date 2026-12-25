@@ -174,31 +174,31 @@ test('Tokyo Neon Overclock scales chains +100%/step and gives +40% beside Shinju
 
 test('New York Midtown Grid rewards straight 3+ lines (+35%) and Central Park adjacency (+25%)', () => {
   const engine = new CityPuzzleEngine(() => 0.1, 'nyc');
-  // Park is at (1,2),(1,3),(1,4). Straight row at r=2 (adjacent to park!) -> 1.35 * 1.25!
+  // Park is vertical dead-center at (2,3),(3,3),(4,3). Vertical line at c=2 (adjacent to park!) -> 1.35 * 1.25!
   engine.setBoardForTest(
     [
       { r: 2, c: 2, kind: 'b1' },
-      { r: 2, c: 4, kind: 'b1' }
+      { r: 4, c: 2, kind: 'b1' }
     ],
     'b1',
     null,
     'nyc'
   );
-  const res = engine.interact(2, 3);
+  const res = engine.interact(3, 2);
   assert.equal(res.merges[0].points, Math.round(20 * 1.35 * 1.25));
   assert.equal(res.merges[0].bonusTag, 'GRID +35% · PARK +25%');
 
   // Bent L-shape away from park -> plain 20 pts
   engine.setBoardForTest(
     [
-      { r: 5, c: 2, kind: 'b1' },
-      { r: 4, c: 3, kind: 'b1' }
+      { r: 5, c: 1, kind: 'b1' },
+      { r: 4, c: 2, kind: 'b1' }
     ],
     'b1',
     null,
     'nyc'
   );
-  const resPlain = engine.interact(5, 3);
+  const resPlain = engine.interact(5, 2);
   assert.equal(resPlain.merges[0].points, 20);
 });
 

@@ -69,9 +69,9 @@ export const CITY_LAYOUTS: Record<CityId, CityBoardLayout> = {
     twistTitle: 'Midtown Grid',
     twistDesc: 'Straight 3+ lines +35% · Park-side merges +25%',
     features: [
-      { r: 1, c: 2, kind: 'park' },
-      { r: 1, c: 3, kind: 'park' },
-      { r: 1, c: 4, kind: 'park' }
+      { r: 2, c: 3, kind: 'park' },
+      { r: 3, c: 3, kind: 'park' },
+      { r: 4, c: 3, kind: 'park' }
     ]
   }
 };
