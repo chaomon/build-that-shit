@@ -206,6 +206,12 @@ function buildKyotoSurround(root: THREE.Group, half: number): SurroundUpdater {
     addBgBox(root, 0.36, 0.12, 0.32, rx + 0.12, baseY + 0.09, rz + 0.12, 0x8ea37a);
   }
 
+  // Shallow jade stream linking Kyoto's indented Koi Pond straight out to the surrounding west moat
+  addBgBox(root, moatInner - half + 0.16, 0.04, 1.72, -(half + moatInner) / 2, baseY + 0.07, 0, waterCol);
+  // Subtle pale stone banks along the connecting garden stream
+  addBgBox(root, moatInner - half + 0.06, 0.08, 0.16, -(half + moatInner) / 2, baseY + 0.09, -0.92, stoneCol);
+  addBgBox(root, moatInner - half + 0.06, 0.08, 0.16, -(half + moatInner) / 2, baseY + 0.09, 0.92, stoneCol);
+
   // Arched wooden footbridges with stone lantern pairs on left & back-right
   const addFootbridge = (bx: number, bz: number, rotateY: number) => {
     const g = new THREE.Group();
@@ -640,20 +646,10 @@ function buildHongKongSurround(root: THREE.Group, half: number): SurroundUpdater
   // Vast calm Victoria Harbour jade-teal water extending to horizon fog
   root.add(buildSoftPlane(130, 130, baseY - 0.04, 0x3d8e8a));
 
-  // Stone seawall promenade apron hugging the board island
-  const wallOuter = half + 1.85; // ~6.8
-  addBgBox(root, wallOuter * 2, 0.18, wallOuter * 2, 0, baseY + 0.04, 0, 0xbab4a7);
-  // Subtle promenade rail accent & corner bollards (non-overlapping corners)
-  const railCol = 0x8f8c82;
-  addBgBox(root, wallOuter * 2 - 0.1, 0.08, 0.1, 0, baseY + 0.16, wallOuter - 0.1, railCol);
-  addBgBox(root, wallOuter * 2 - 0.1, 0.08, 0.1, 0, baseY + 0.16, -wallOuter + 0.1, railCol);
-  addBgBox(root, 0.1, 0.08, wallOuter * 2 - 0.3, wallOuter - 0.1, baseY + 0.16, 0, railCol);
-  addBgBox(root, 0.1, 0.08, wallOuter * 2 - 0.3, -wallOuter + 0.1, baseY + 0.16, 0, railCol);
-  // Pale shallow sea-foam trim around the seawall
-  addBgBox(root, wallOuter * 2 + 0.6, 0.05, wallOuter * 2 + 0.6, 0, baseY + 0.0, 0, 0x99d1cd);
+  // Victoria Harbour water flows seamlessly underneath and into Hong Kong's carved-out "L" harbor corners!
+  const wallOuter = half + 1.85;
 
-  // Short concrete ferry piers with green Star Ferry canopies
-  // Outer edge of piers = wallOuter + 1.55 = 8.35; INNER boat channel begins at wallOuter + 2.95 = 9.75 -> 1.4+ clearance!
+  // Star Ferry piers docked neatly along the outer playable waterfront edges (clear of carved-out corners)
   const addPier = (px: number, pz: number, rotY: number) => {
     const p = new THREE.Group();
     p.position.set(px, baseY + 0.06, pz);
@@ -665,9 +661,9 @@ function buildHongKongSurround(root: THREE.Group, half: number): SurroundUpdater
     addBgBox(p, 0.14, 0.22, 0.14, 0.65, 0.12, 0.58, 0x6b675e);
     root.add(p);
   };
-  addPier(wallOuter + 0.72, -1.6, 0);
-  addPier(-wallOuter - 0.72, 1.4, Math.PI);
-  addPier(1.4, wallOuter + 0.72, -Math.PI / 2);
+  addPier(half - 0.1, 2.2, 0);
+  addPier(-half - 0.1, -1.6, Math.PI);
+  addPier(1.8, half + 0.85, -Math.PI / 2);
 
   // Harbor rock islets & tiny muted red-and-white lighthouses outside shipping channels
   const addIslet = (ix: number, iz: number, withLight: boolean) => {

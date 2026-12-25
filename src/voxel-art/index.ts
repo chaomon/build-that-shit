@@ -9,6 +9,8 @@ import { buildTokyoTile } from './tokyo';
 export { addBox, getVoxelMat } from './primitives';
 export { createCitySurround, type SurroundUpdater } from './surround';
 
+const BORDER_W = 0.24;
+
 type FeatureGroup = {
   kind: BoardFeatureKind;
   cells: BoardFeatureCell[];
@@ -51,10 +53,71 @@ function groupContiguousFeatures(features: BoardFeatureCell[]): FeatureGroup[] {
   return groups;
 }
 
+function getBorderRimStyle(
+  city: CityConfig,
+  isVertical: boolean
+): { color: number; emissive: number; emissiveIntensity: number; h: number; y: number } {
+  if (city.id === 'kyoto') {
+    return { color: 0x6e5b49, emissive: 0x000000, emissiveIntensity: 0, h: 0.06, y: 0.015 };
+  }
+  if (city.id === 'tokyo') {
+    const col = isVertical ? 0xf43f5e : 0x38bdf8;
+    return { color: col, emissive: col, emissiveIntensity: 1.05, h: 0.07, y: 0.02 };
+  }
+  if (city.id === 'hongkong') {
+    return { color: 0xd9a441, emissive: 0x000000, emissiveIntensity: 0, h: 0.06, y: 0.015 };
+  }
+  return { color: 0xa39f96, emissive: 0x000000, emissiveIntensity: 0, h: 0.06, y: 0.015 };
+}
+
+function addBorderSegment(
+  root: THREE.Group,
+  city: CityConfig,
+  w: number,
+  d: number,
+  x: number,
+  z: number,
+  isVertical: boolean
+): void {
+  if (w <= 0.01 || d <= 0.01) return;
+  // Raised border collar (top = -0.01)
+  addBox(root, w, 0.26, d, x, -0.14, z, city.curbColor, {
+    castShadow: false,
+    receiveShadow: true
+  });
+  // Vertical island slab wall wrapping outer edges, C-indents & O-courtyards
+  const slabColor = city.isNight
+    ? 0x0b152b
+    : city.id === 'kyoto'
+      ? 0x5c4b3b
+      : city.id === 'hongkong'
+        ? 0x15544e
+        : 0x3b3f46;
+  addBox(root, w, 0.8, d, x, -0.67, z, slabColor, {
+    castShadow: false,
+    receiveShadow: true
+  });
+  // City-specific top rim accent
+  const rim = getBorderRimStyle(city, isVertical);
+  addBox(root, w, rim.h, d, x, rim.y, z, rim.color, {
+    castShadow: false,
+    receiveShadow: false,
+    emissive: rim.emissive,
+    emissiveIntensity: rim.emissiveIntensity
+  });
+  // NYC subtle amber curb stripe on top of Midtown stone border
+  if (city.id === 'nyc') {
+    const sw = isVertical ? 0.07 : Math.max(0.08, w - 0.16);
+    const sd = isVertical ? Math.max(0.08, d - 0.16) : 0.07;
+    addBox(root, sw, 0.02, sd, x, 0.055, z, 0xd9a441, { castShadow: false });
+  }
+}
+
 function buildFeatureGroup(
   root: THREE.Group,
   group: FeatureGroup,
   layout: CityBoardLayout,
+  playableSet: Set<string>,
   tilePitch: number
 ): void {
   const minR = Math.min(...group.cells.map((f) => f.r));
@@ -62,235 +125,211 @@ function buildFeatureGroup(
   const minC = Math.min(...group.cells.map((f) => f.c));
   const maxC = Math.max(...group.cells.map((f) => f.c));
 
-  const spanW = (maxC - minC + 1) * tilePitch - 0.12;
-  const spanD = (maxR - minR + 1) * tilePitch - 0.12;
-  const cx = ((minC + maxC) / 2 - (layout.cols - 1) / 2) * tilePitch;
-  const cz = ((minR + maxR) / 2 - (layout.rows - 1) / 2) * tilePitch;
+  // Compute exact carved-out opening inside the BORDER_W collars on sides bordering playable tiles
+  const northTouches = group.cells.some((f) => f.r === minR && playableSet.has(`${f.r - 1},${f.c}`));
+  const southTouches = group.cells.some((f) => f.r === maxR && playableSet.has(`${f.r + 1},${f.c}`));
+  const westTouches = group.cells.some((f) => f.c === minC && playableSet.has(`${f.r},${f.c - 1}`));
+  const eastTouches = group.cells.some((f) => f.c === maxC && playableSet.has(`${f.r},${f.c + 1}`));
+
+  const outerMinX = (minC - layout.cols / 2) * tilePitch;
+  const outerMaxX = (maxC + 1 - layout.cols / 2) * tilePitch;
+  const outerMinZ = (minR - layout.rows / 2) * tilePitch;
+  const outerMaxZ = (maxR + 1 - layout.rows / 2) * tilePitch;
+
+  const innerMinX = outerMinX + (westTouches ? BORDER_W : 0);
+  const innerMaxX = outerMaxX - (eastTouches ? BORDER_W : 0);
+  const innerMinZ = outerMinZ + (northTouches ? BORDER_W : 0);
+  const innerMaxZ = outerMaxZ - (southTouches ? BORDER_W : 0);
+
+  const spanW = innerMaxX - innerMinX;
+  const spanD = innerMaxZ - innerMinZ;
+  const cx = (innerMinX + innerMaxX) / 2;
+  const cz = (innerMinZ + innerMaxZ) / 2;
 
   if (group.kind === 'water') {
-    // Seamless multi-tile Kyoto Zen Koi Pond (zero seam between cells!)
-    const rimT = 0.16;
-    const rimCol = 0x9b9487;
-    // Continuous deep jade water basin (top = -0.015)
-    addBox(root, spanW - rimT, 0.1, spanD - rimT, cx, -0.065, cz, 0x2b8f94, {
+    // Kyoto Backwards-"C" Zen Koi Pond nestled inside the indented border (open on the west!)
+    addBox(root, spanW + 0.04, 0.24, spanD + 0.04, cx, -0.36, cz, 0x2b8f94, {
       castShadow: false,
       receiveShadow: false
     });
-    // Shallow aqua edge highlight strips tucked just inside stone rim (top = -0.012)
-    addBox(root, spanW - rimT - 0.08, 0.01, 0.12, cx, -0.017, cz - spanD / 2 + rimT + 0.04, 0x4db6b3, {
-      castShadow: false
-    });
-    addBox(root, spanW - rimT - 0.08, 0.01, 0.12, cx, -0.017, cz + spanD / 2 - rimT - 0.04, 0x4db6b3, {
-      castShadow: false
-    });
-    // Continuous stone coping rim (4 non-overlapping bars, top = +0.055)
-    addBox(root, spanW, 0.14, rimT, cx, -0.015, cz - spanD / 2 + rimT / 2, rimCol, { castShadow: false });
-    addBox(root, spanW, 0.14, rimT, cx, -0.015, cz + spanD / 2 - rimT / 2, rimCol, { castShadow: false });
-    addBox(root, rimT, 0.14, spanD - rimT * 2, cx - spanW / 2 + rimT / 2, -0.015, cz, rimCol, { castShadow: false });
-    addBox(root, rimT, 0.14, spanD - rimT * 2, cx + spanW / 2 - rimT / 2, -0.015, cz, rimCol, { castShadow: false });
-
-    // Mossy stone boulders hugging top & bottom corners of the pond
-    addBox(root, 0.36, 0.24, 0.3, cx - 0.38, 0.06, cz - spanD / 2 + 0.34, 0x78716c, { castShadow: false });
-    addBox(root, 0.24, 0.1, 0.22, cx - 0.34, 0.18, cz - spanD / 2 + 0.34, 0x52b788, { castShadow: false });
-    addBox(root, 0.32, 0.2, 0.26, cx + 0.38, 0.04, cz + spanD / 2 - 0.34, 0x78716c, { castShadow: false });
-
-    // Floating lily pads & pink lotus blossoms in north and south lobes
+    // Shallow aqua edge highlight along east/north/south rock wall
+    addBox(root, spanW - 0.12, 0.02, 0.14, cx, -0.23, innerMinZ + 0.1, 0x4db6b3, { castShadow: false });
+    addBox(root, spanW - 0.12, 0.02, 0.14, cx, -0.23, innerMaxZ - 0.1, 0x4db6b3, { castShadow: false });
+    // Stepped mossy stones lining the carved-out pond bed
+    addBox(root, 0.36, 0.26, 0.3, innerMaxX - 0.28, -0.18, innerMinZ + 0.3, 0x78716c, { castShadow: false });
+    addBox(root, 0.24, 0.1, 0.22, innerMaxX - 0.24, -0.05, innerMinZ + 0.3, 0x52b788, { castShadow: false });
+    addBox(root, 0.32, 0.22, 0.28, innerMaxX - 0.28, -0.2, innerMaxZ - 0.3, 0x78716c, { castShadow: false });
+    // Floating lily pads & pink lotus blossoms
     const padSpots: Array<[number, number, boolean]> = [
-      [cx + 0.24, cz - spanD * 0.26, true],
-      [cx - 0.22, cz + spanD * 0.27, true],
-      [cx + 0.26, cz + spanD * 0.18, false]
+      [cx + 0.18, cz - spanD * 0.25, true],
+      [cx - 0.14, cz + spanD * 0.25, true],
+      [cx + 0.2, cz + spanD * 0.18, false]
     ];
     for (const [px, pz, withFlower] of padSpots) {
-      addBox(root, 0.38, 0.025, 0.34, px, -0.008, pz, 0x40916c, { castShadow: false });
+      addBox(root, 0.36, 0.025, 0.32, px, -0.225, pz, 0x40916c, { castShadow: false });
       if (withFlower) {
-        addBox(root, 0.18, 0.08, 0.18, px, 0.032, pz, 0xf9a8d4, { castShadow: false });
-        addBox(root, 0.08, 0.05, 0.08, px, 0.075, pz, 0xfef08a, { castShadow: false });
+        addBox(root, 0.18, 0.08, 0.18, px, -0.18, pz, 0xf9a8d4, { castShadow: false });
+        addBox(root, 0.08, 0.05, 0.08, px, -0.135, pz, 0xfef08a, { castShadow: false });
       }
     }
-
-    // Two bright orange/cream koi fish swimming smoothly in opposite lobes
+    // Two bright orange/cream koi fish swimming inside the pond indent
     const addPondKoi = (kx: number, kz: number, yaw: number) => {
       const k = new THREE.Group();
-      k.position.set(kx, -0.006, kz);
+      k.position.set(kx, -0.22, kz);
       k.rotation.y = yaw;
       addBox(k, 0.3, 0.035, 0.12, 0, 0, 0, 0xf97316, { castShadow: false });
       addBox(k, 0.12, 0.04, 0.13, 0.08, 0.003, 0, 0xfaf0dc, { castShadow: false });
       addBox(k, 0.12, 0.025, 0.09, -0.18, 0, 0, 0xf97316, { castShadow: false });
       root.add(k);
     };
-    addPondKoi(cx - 0.18, cz - spanD * 0.2, 0.45);
-    addPondKoi(cx + 0.18, cz + spanD * 0.31, -2.5);
+    addPondKoi(cx - 0.12, cz - spanD * 0.2, 0.45);
+    addPondKoi(cx + 0.16, cz + spanD * 0.3, -2.5);
 
-    // Miniature arched vermilion wooden footbridge spanning horizontally across the center
-    const bridgeW = spanW + 0.14;
-    addBox(root, bridgeW, 0.08, 0.62, cx, 0.14, cz, 0xb89c82, { castShadow: false });
-    addBox(root, bridgeW * 0.56, 0.05, 0.64, cx, 0.19, cz, 0xc7ac91, { castShadow: false });
+    // Miniature arched vermilion wooden footbridge spanning inside the pond opening
+    const bridgeW = Math.max(1.1, spanW + 0.08);
+    addBox(root, bridgeW, 0.08, 0.62, cx, -0.02, cz, 0xb89c82, { castShadow: false });
+    addBox(root, bridgeW * 0.56, 0.05, 0.64, cx, 0.03, cz, 0xc7ac91, { castShadow: false });
     for (const sz of [-0.28, 0.28]) {
-      addBox(root, bridgeW, 0.08, 0.07, cx, 0.31, cz + sz, 0xc93b2b, { castShadow: false });
+      addBox(root, bridgeW, 0.08, 0.07, cx, 0.15, cz + sz, 0xc93b2b, { castShadow: false });
       for (const sx of [-bridgeW / 2 + 0.1, 0, bridgeW / 2 - 0.1]) {
-        addBox(root, 0.09, 0.32, 0.09, cx + sx, 0.3, cz + sz, 0x991b1b, { castShadow: false });
+        addBox(root, 0.09, 0.32, 0.09, cx + sx, 0.14, cz + sz, 0x991b1b, { castShadow: false });
       }
     }
+    // Cascading jade stream lip linking the indented pond down into Kyoto's outer west stream/moat
+    addBox(root, 0.36, 0.9, spanD * 0.52, outerMinX - 0.12, -0.78, cz, 0x4db6b3, { castShadow: false });
   } else if (group.kind === 'harbor') {
-    // Seamless recessed Hong Kong harbor water cutout (top = -0.045, clearly below playable 0.00!)
-    addBox(root, spanW + 0.08, 0.2, spanD + 0.08, cx, -0.145, cz, 0x1b6f6a, {
-      castShadow: false,
-      receiveShadow: false
-    });
-    // Pale sea-foam trim bars (top = -0.036)
-    addBox(root, spanW - 0.12, 0.016, 0.12, cx, -0.044, cz - spanD / 2 + 0.12, 0x99d1cd, { castShadow: false });
-    addBox(root, spanW - 0.12, 0.016, 0.12, cx, -0.044, cz + spanD / 2 - 0.12, 0x99d1cd, { castShadow: false });
-    addBox(root, 0.12, 0.016, spanD - 0.28, cx - spanW / 2 + 0.12, -0.044, cz, 0x99d1cd, { castShadow: false });
-
-    // Wooden pier fender beams, corner pilings & yellow/black harbor bollards on playable sides
-    const harborSet = new Set(group.cells.map((c) => `${c.r},${c.c}`));
-    for (const cell of group.cells) {
-      const wx = (cell.c - (layout.cols - 1) / 2) * tilePitch;
-      const wz = (cell.r - (layout.rows - 1) / 2) * tilePitch;
-      const off = tilePitch / 2 - 0.1;
-      const sides: Array<[number, number, number, number, number, number]> = [
-        [0, -1, wx, wz - off, tilePitch - 0.14, 0.12],
-        [0, 1, wx, wz + off, tilePitch - 0.14, 0.12],
-        [-1, 0, wx - off, wz, 0.12, tilePitch - 0.14],
-        [1, 0, wx + off, wz, 0.12, tilePitch - 0.14]
-      ];
-      for (const [dr, dc, bx, bz, bw, bd] of sides) {
-        const nr = cell.r + dc;
-        const nc = cell.c + dr;
-        const inBounds = nr >= 0 && nr < layout.rows && nc >= 0 && nc < layout.cols;
-        if (inBounds && !harborSet.has(`${nr},${nc}`)) {
-          addBox(root, bw, 0.14, bd, bx, 0.02, bz, 0x7c4d35, { castShadow: false });
-          // Yellow/black harbor mooring bollard
-          addBox(root, 0.14, 0.18, 0.14, bx, 0.14, bz, 0x1e293b, { castShadow: false });
-          addBox(root, 0.16, 0.08, 0.16, bx, 0.24, bz, 0xfacc15, { castShadow: false });
-        }
-      }
+    // Hong Kong "L" Waterfront Cutout: ZERO opaque slab! Drops straight down to real Victoria Harbour water (y = -1.16)
+    const waterLevelY = -1.13;
+    // Tall timber pier pilings dropping from the gold-rimmed island wall right into the water
+    const corners: Array<[number, number]> = [
+      [innerMinX + 0.14, innerMinZ + 0.14],
+      [innerMaxX - 0.14, innerMinZ + 0.14],
+      [innerMinX + 0.14, innerMaxZ - 0.14],
+      [innerMaxX - 0.14, innerMaxZ - 0.14]
+    ];
+    for (const [px, pz] of corners) {
+      addBox(root, 0.16, 1.32, 0.16, px, -0.5, pz, 0x5c3825, { castShadow: false });
     }
-
-    // Timber corner pilings
-    addBox(root, 0.18, 0.34, 0.18, cx - spanW / 2 + 0.18, 0.04, cz - spanD / 2 + 0.18, 0x5c3825, { castShadow: false });
-    addBox(root, 0.18, 0.34, 0.18, cx + spanW / 2 - 0.18, 0.04, cz + spanD / 2 - 0.18, 0x5c3825, { castShadow: false });
-
-    // Moored miniature wooden sampan boat in multi-tile harbor cove!
+    // Subtle pale sea-foam pixels hugging the recessed island wall at harbor water level
+    if (westTouches) {
+      addBox(root, 0.18, 0.03, spanD, innerMinX + 0.1, waterLevelY, cz, 0x99d1cd, { castShadow: false });
+    }
+    if (eastTouches) {
+      addBox(root, 0.18, 0.03, spanD, innerMaxX - 0.1, waterLevelY, cz, 0x99d1cd, { castShadow: false });
+    }
+    if (northTouches) {
+      addBox(root, spanW, 0.03, 0.18, cx, waterLevelY, innerMinZ + 0.1, 0x99d1cd, { castShadow: false });
+    }
+    if (southTouches) {
+      addBox(root, spanW, 0.03, 0.18, cx, waterLevelY, innerMaxZ - 0.1, 0x99d1cd, { castShadow: false });
+    }
+    // Yellow/black harbor mooring bollards perched along the inner playable waterfront borders
+    if (westTouches) {
+      addBox(root, 0.16, 0.18, 0.16, innerMinX - BORDER_W / 2, 0.12, cz, 0x1e293b, { castShadow: false });
+      addBox(root, 0.18, 0.08, 0.18, innerMinX - BORDER_W / 2, 0.22, cz, 0xfacc15, { castShadow: false });
+    }
+    if (eastTouches) {
+      addBox(root, 0.16, 0.18, 0.16, innerMaxX + BORDER_W / 2, 0.12, cz, 0x1e293b, { castShadow: false });
+      addBox(root, 0.18, 0.08, 0.18, innerMaxX + BORDER_W / 2, 0.22, cz, 0xfacc15, { castShadow: false });
+    }
+    // Moored miniature wooden sampan boat floating RIGHT ON the real background harbor water!
     if (group.cells.length >= 2) {
       const boat = new THREE.Group();
-      boat.position.set(cx + 0.06, -0.02, cz);
-      boat.rotation.y = Math.PI / 2 - 0.15;
-      addBox(boat, 1.38, 0.14, 0.56, 0, 0.07, 0, 0x7c4d35, { castShadow: false });
-      addBox(boat, 1.12, 0.08, 0.42, 0, 0.15, 0, 0xa47148, { castShadow: false });
-      addBox(boat, 0.68, 0.22, 0.48, -0.06, 0.24, 0, 0xc24943, { castShadow: false }); // muted red canopy
-      addBox(boat, 0.72, 0.06, 0.44, -0.06, 0.36, 0, 0xfacc15, { castShadow: false });
+      boat.position.set(cx + 0.1, waterLevelY + 0.05, cz);
+      boat.rotation.y = Math.PI / 2 - 0.12;
+      addBox(boat, 1.38, 0.16, 0.56, 0, 0.08, 0, 0x7c4d35, { castShadow: false });
+      addBox(boat, 1.1, 0.08, 0.42, 0, 0.18, 0, 0xa47148, { castShadow: false });
+      addBox(boat, 0.68, 0.24, 0.48, -0.06, 0.28, 0, 0xc24943, { castShadow: false });
+      addBox(boat, 0.72, 0.06, 0.44, -0.06, 0.42, 0, 0xfacc15, { castShadow: false });
+      // Subtle floating wake rim around sampan
+      addBox(boat, 1.56, 0.025, 0.72, 0, -0.02, 0, 0x99d1cd, { castShadow: false });
       root.add(boat);
     }
   } else if (group.kind === 'crossing') {
-    // Tokyo Shibuya Scramble Crossing: unmistakable permanent street intersection!
-    addBox(root, spanW, 0.12, spanD, cx, -0.072, cz, 0x1e293b, {
+    // Tokyo "O" Shibuya Scramble Crossing recessed cleanly inside the inner neon border!
+    addBox(root, spanW + 0.02, 0.9, spanD + 0.02, cx, -0.67, cz, 0x162138, {
       castShadow: false,
       receiveShadow: true
     });
-    // White crosswalk zebra bars (top = +0.005)
+    const topY = -0.22;
+    // White crosswalk zebra bars
     for (let i = -2; i <= 2; i++) {
-      addBox(root, 0.13, 0.014, spanD - 0.34, cx + i * 0.25, -0.002, cz, 0xe2e8f0, {
+      addBox(root, 0.1, 0.014, spanD - 0.26, cx + i * 0.2, topY + 0.008, cz, 0xe2e8f0, {
         emissive: 0x94a3b8,
         emissiveIntensity: 0.22,
         castShadow: false
       });
     }
-    // Glowing cyan X-scramble diagonals (top = +0.009, zero z-fight!)
+    // Glowing cyan X-scramble diagonals
     for (const ang of [Math.PI / 4, -Math.PI / 4]) {
-      const diag = addBox(root, 0.13, 0.016, spanD - 0.24, cx, 0.001, cz, 0x38bdf8, {
+      const diag = addBox(root, 0.11, 0.016, spanD - 0.18, cx, topY + 0.014, cz, 0x38bdf8, {
         emissive: 0x38bdf8,
-        emissiveIntensity: 0.72,
+        emissiveIntensity: 0.75,
         castShadow: false
       });
       diag.rotation.y = ang;
     }
-    // 4 glowing corner neon bollards
-    const offX = spanW / 2 - 0.11;
-    const offZ = spanD / 2 - 0.11;
-    for (const [sx, sz, col] of [
-      [-1, -1, 0x38bdf8],
-      [1, -1, 0xf43f5e],
-      [-1, 1, 0xf43f5e],
-      [1, 1, 0x38bdf8]
-    ] as Array<[number, number, number]>) {
-      addBox(root, 0.12, 0.28, 0.12, cx + sx * offX, 0.14, cz + sz * offZ, col, {
-        emissive: col,
-        emissiveIntensity: 0.9,
-        castShadow: false
-      });
-    }
-    // 2 diagonally opposite miniature pedestrian traffic signal poles (top = +0.72)
+    // 2 diagonally opposite miniature pedestrian traffic signal poles inside the recessed courtyard
+    const offX = spanW / 2 - 0.14;
+    const offZ = spanD / 2 - 0.14;
     for (const [sx, sz, lightCol] of [
       [-1, -1, 0x38bdf8],
       [1, 1, 0xf43f5e]
     ] as Array<[number, number, number]>) {
-      const px = cx + sx * (offX - 0.02);
-      const pz = cz + sz * (offZ - 0.02);
-      addBox(root, 0.07, 0.7, 0.07, px, 0.35, pz, 0x334155, { castShadow: false });
-      addBox(root, 0.22, 0.16, 0.14, px, 0.64, pz, 0x0f172a, { castShadow: false });
-      addBox(root, 0.12, 0.1, 0.16, px, 0.64, pz, lightCol, {
+      const px = cx + sx * offX;
+      const pz = cz + sz * offZ;
+      addBox(root, 0.07, 0.85, 0.07, px, topY + 0.425, pz, 0x334155, { castShadow: false });
+      addBox(root, 0.2, 0.16, 0.14, px, topY + 0.76, pz, 0x0f172a, { castShadow: false });
+      addBox(root, 0.12, 0.1, 0.16, px, topY + 0.76, pz, lightCol, {
         emissive: lightCol,
         emissiveIntensity: 1.2,
         castShadow: false
       });
     }
   } else {
-    // Seamless 3-tile NYC Central Park strip (zero seams between tiles!)
-    addBox(root, spanW, 0.12, spanD, cx, -0.048, cz, 0x5c8b49, {
+    // NYC "O" Central Park recessed cleanly inside the Midtown stone/amber inner border!
+    const topY = -0.18;
+    addBox(root, spanW + 0.02, 0.94, spanD + 0.02, cx, topY - 0.47, cz, 0x5c8b49, {
       castShadow: false,
       receiveShadow: true
     });
-    // Low dark wrought-iron perimeter fence (4 non-overlapping edge bars, top = +0.20)
-    const fCol = 0x2d333b;
-    addBox(root, spanW - 0.06, 0.05, 0.05, cx, 0.14, cz - spanD / 2 + 0.05, fCol, { castShadow: false });
-    addBox(root, spanW - 0.06, 0.05, 0.05, cx, 0.14, cz + spanD / 2 - 0.05, fCol, { castShadow: false });
-    addBox(root, 0.05, 0.05, spanD - 0.14, cx - spanW / 2 + 0.05, 0.14, cz, fCol, { castShadow: false });
-    addBox(root, 0.05, 0.05, spanD - 0.14, cx + spanW / 2 - 0.05, 0.14, cz, fCol, { castShadow: false });
-    for (const fx of [cx - spanW / 2 + 0.05, cx - spanW / 6, cx + spanW / 6, cx + spanW / 2 - 0.05]) {
-      for (const fz of [cz - spanD / 2 + 0.05, cz + spanD / 2 - 0.05]) {
-        addBox(root, 0.09, 0.2, 0.09, fx, 0.1, fz, fCol, { castShadow: false });
-      }
-    }
+    // Continuous sandy gravel footpath running end-to-end inside the courtyard
+    addBox(root, spanW - 0.18, 0.016, 0.3, cx, topY + 0.01, cz + 0.24, 0xcbbf9e, { castShadow: false });
 
-    // Continuous sandy gravel footpath running end-to-end (top = +0.024)
-    addBox(root, spanW - 0.24, 0.016, 0.34, cx, 0.016, cz + 0.32, 0xcbbf9e, { castShadow: false });
-
-    // Center recessed park pond / fountain (rim top = +0.038, water top = +0.032)
-    addBox(root, 1.38, 0.026, 0.72, cx, 0.025, cz - 0.22, 0xb8b2a6, { castShadow: false });
-    addBox(root, 1.18, 0.02, 0.54, cx, 0.022, cz - 0.22, 0x3b8ea5, { castShadow: false });
-    addBox(root, 0.16, 0.16, 0.16, cx, 0.09, cz - 0.22, 0xd6d3d1, { castShadow: false });
-    addBox(root, 0.12, 0.1, 0.12, cx, 0.2, cz - 0.22, 0xbae6fd, {
+    // Center recessed park pond / fountain
+    addBox(root, 1.28, 0.026, 0.56, cx, topY + 0.015, cz - 0.18, 0xb8b2a6, { castShadow: false });
+    addBox(root, 1.1, 0.02, 0.42, cx, topY + 0.018, cz - 0.18, 0x3b8ea5, { castShadow: false });
+    addBox(root, 0.15, 0.16, 0.15, cx, topY + 0.09, cz - 0.18, 0xd6d3d1, { castShadow: false });
+    addBox(root, 0.12, 0.1, 0.12, cx, topY + 0.2, cz - 0.18, 0xbae6fd, {
       emissive: 0x38bdf8,
       emissiveIntensity: 0.45,
       castShadow: false
     });
 
-    // Two miniature wooden benches flanking the center path
-    for (const bx of [cx - 1.1, cx + 1.1]) {
-      addBox(root, 0.5, 0.1, 0.16, bx, 0.07, cz + 0.38, 0x7c5a42, { castShadow: false });
-      addBox(root, 0.5, 0.09, 0.06, bx, 0.14, cz + 0.44, 0x6b4b35, { castShadow: false });
+    // Two miniature wooden benches flanking the path
+    for (const bx of [cx - 1.05, cx + 1.05]) {
+      addBox(root, 0.46, 0.1, 0.15, bx, topY + 0.06, cz + 0.28, 0x7c5a42, { castShadow: false });
+      addBox(root, 0.46, 0.08, 0.06, bx, topY + 0.13, cz + 0.34, 0x6b4b35, { castShadow: false });
     }
 
     // 5 lush layered green & golden-autumn park trees
-    addVoxelTree(root, cx - 1.9, cz - 0.26, 0.02, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.46);
-    addVoxelTree(root, cx - 1.3, cz - 0.34, 0.02, [0xd97706, 0xb88b4b, 0x82b366], 0x5c3d2e, 0.38);
-    addVoxelTree(root, cx - 0.92, cz + 0.02, 0.02, [0x4e944f, 0x6ab04c], 0x5c3d2e, 0.34);
-    addVoxelTree(root, cx + 1.25, cz - 0.28, 0.02, [0xb88b4b, 0xd97706, 0x6ab04c], 0x5c3d2e, 0.42);
-    addVoxelTree(root, cx + 1.9, cz - 0.2, 0.02, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.44);
+    addVoxelTree(root, cx - 1.72, cz - 0.18, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.44);
+    addVoxelTree(root, cx - 1.18, cz - 0.24, topY + 0.01, [0xd97706, 0xb88b4b, 0x82b366], 0x5c3d2e, 0.38);
+    addVoxelTree(root, cx - 0.85, cz + 0.04, topY + 0.01, [0x4e944f, 0x6ab04c], 0x5c3d2e, 0.32);
+    addVoxelTree(root, cx + 1.15, cz - 0.2, topY + 0.01, [0xb88b4b, 0xd97706, 0x6ab04c], 0x5c3d2e, 0.4);
+    addVoxelTree(root, cx + 1.72, cz - 0.16, topY + 0.01, [0x4e944f, 0x6ab04c, 0x82b366], 0x5c3d2e, 0.42);
   }
 }
 
 export function createDioramaBase(city: CityConfig, layout: CityBoardLayout, tilePitch: number): THREE.Group {
   const root = new THREE.Group();
-  const spanX = layout.cols * tilePitch;
-  const spanZ = layout.rows * tilePitch;
-  const halfX = spanX / 2;
-  const halfZ = spanZ / 2;
-
-  const featureMap = new Map<string, BoardFeatureKind>();
-  for (const f of layout.features) {
-    featureMap.set(`${f.r},${f.c}`, f.kind);
+  const featureSet = new Set(layout.features.map((f) => `${f.r},${f.c}`));
+  const playableSet = new Set<string>();
+  for (let r = 0; r < layout.rows; r++) {
+    for (let c = 0; c < layout.cols; c++) {
+      const k = `${r},${c}`;
+      if (!featureSet.has(k)) playableSet.add(k);
+    }
   }
 
   const slabColor = city.isNight
@@ -301,21 +340,7 @@ export function createDioramaBase(city: CityConfig, layout: CityBoardLayout, til
         ? 0x15544e
         : 0x3b3f46;
 
-  addBox(root, spanX + 1.9, 0.9, spanZ + 1.9, 0, -0.6, 0, slabColor, {
-    castShadow: false,
-    receiveShadow: true
-  });
-  // Recessed curb so dark grout gaps between playable lots read crisply
-  addBox(root, spanX + 1.24, 0.2, spanZ + 1.24, 0, -0.17, 0, city.curbColor, {
-    castShadow: false,
-    receiveShadow: true
-  });
-  addBox(root, spanX + 2.4, 0.28, spanZ + 2.4, 0, -1.08, 0, city.groundColor, {
-    castShadow: false,
-    receiveShadow: true
-  });
-
-  // Slightly lighter inner tabletop bevel tints so playable lots clearly look buildable
+  // Slightly lighter inner tabletop bevel tints so playable lots unmistakably look buildable
   const lightBevel = new THREE.Color(city.boardTileLight)
     .offsetHSL(0, 0, city.isNight ? 0.035 : 0.025)
     .getHex();
@@ -324,12 +349,30 @@ export function createDioramaBase(city: CityConfig, layout: CityBoardLayout, til
     .getHex();
 
   const padSize = tilePitch - 0.16;
+
+  // 1. Per-playable-cell island base + tabletop socket bevels (NO solid box under carved-out features!)
   for (let r = 0; r < layout.rows; r++) {
     for (let c = 0; c < layout.cols; c++) {
-      if (featureMap.has(`${r},${c}`)) continue;
+      if (!playableSet.has(`${r},${c}`)) continue;
       const wx = (c - (layout.cols - 1) / 2) * tilePitch;
       const wz = (r - (layout.rows - 1) / 2) * tilePitch;
       const isLight = (r + c) % 2 === 0;
+
+      // Ground base, slab body & recessed curb (leaving dark grout between playable lots)
+      addBox(root, tilePitch, 0.16, tilePitch, wx, -1.11, wz, city.groundColor, {
+        castShadow: false,
+        receiveShadow: true
+      });
+      addBox(root, tilePitch, 0.8, tilePitch, wx, -0.67, wz, slabColor, {
+        castShadow: false,
+        receiveShadow: true
+      });
+      addBox(root, tilePitch, 0.2, tilePitch, wx, -0.17, wz, city.curbColor, {
+        castShadow: false,
+        receiveShadow: true
+      });
+
+      // Playable tile pad (top = 0.000) & inner bevel socket (top = +0.003)
       addBox(root, padSize, 0.1, padSize, wx, -0.05, wz, isLight ? city.boardTileLight : city.boardTileDark, {
         castShadow: false,
         receiveShadow: true
@@ -338,94 +381,68 @@ export function createDioramaBase(city: CityConfig, layout: CityBoardLayout, til
         castShadow: false,
         receiveShadow: true
       });
+
+      // 2. Procedural shaped perimeter border along every exposed playable edge (outer + C/L/O cutouts!)
+      // Horizontal North / South edges (trim inward by BORDER_W at concave corners so zero z-fighting)
+      for (const dr of [-1, 1]) {
+        if (playableSet.has(`${r + dr},${c}`)) continue;
+        const trimWest = playableSet.has(`${r + dr},${c - 1}`) ? BORDER_W : 0;
+        const trimEast = playableSet.has(`${r + dr},${c + 1}`) ? BORDER_W : 0;
+        const xStart = wx - tilePitch / 2 + trimWest;
+        const xEnd = wx + tilePitch / 2 - trimEast;
+        const segW = xEnd - xStart;
+        const segX = (xStart + xEnd) / 2;
+        const segZ = wz + dr * (tilePitch / 2 + BORDER_W / 2);
+        addBorderSegment(root, city, segW, BORDER_W, segX, segZ, false);
+      }
+      // Vertical West / East edges (always full tilePitch length)
+      for (const dc of [-1, 1]) {
+        if (playableSet.has(`${r},${c + dc}`)) continue;
+        const segX = wx + dc * (tilePitch / 2 + BORDER_W / 2);
+        addBorderSegment(root, city, BORDER_W, tilePitch, segX, wz, true);
+      }
+      // Convex outer corner caps + subtle corner accent posts ONLY on true outer map corners
+      for (const sr of [-1, 1]) {
+        for (const sc of [-1, 1]) {
+          if (playableSet.has(`${r + sr},${c}`) || playableSet.has(`${r},${c + sc}`)) continue;
+          const cx = wx + sc * (tilePitch / 2 + BORDER_W / 2);
+          const cz = wz + sr * (tilePitch / 2 + BORDER_W / 2);
+          addBorderSegment(root, city, BORDER_W, BORDER_W, cx, cz, false);
+
+          const isOuterCorner =
+            (r + sr < 0 || r + sr >= layout.rows) && (c + sc < 0 || c + sc >= layout.cols);
+          if (isOuterCorner) {
+            if (city.id === 'tokyo') {
+              const postCol = sr * sc > 0 ? 0x38bdf8 : 0xf43f5e;
+              addBox(root, 0.2, 0.72, 0.2, cx, 0.36, cz, 0x1e293b);
+              addBox(root, 0.26, 0.28, 0.26, cx, 0.78, cz, postCol, {
+                emissive: postCol,
+                emissiveIntensity: 1.2
+              });
+            } else if (city.id === 'kyoto') {
+              addStoneLantern(root, cx + sc * 0.08, cz + sr * 0.08, 0.85);
+            } else if (city.id === 'hongkong') {
+              addBox(root, 0.2, 0.46, 0.2, cx, 0.24, cz, 0xdc2626);
+              addBox(root, 0.28, 0.12, 0.28, cx, 0.5, cz, 0xfacc15);
+            } else if (sr === -1 && sc === -1) {
+              addBox(root, 0.13, 0.9, 0.13, cx, 0.42, cz, 0x1e293b);
+              addBox(root, 0.24, 0.24, 0.24, cx, 0.94, cz, 0xfef08a, {
+                emissive: 0xfbbf24,
+                emissiveIntensity: 0.78
+              });
+            } else if (sr === 1 && sc === 1) {
+              addBox(root, 0.18, 0.34, 0.18, cx, 0.18, cz, 0xdc2626);
+            }
+          }
+        }
+      }
     }
   }
 
-  // Render contiguous same-kind feature cells as seamless unified multi-tile landmarks
+  // 3. Render contiguous feature obstacles nestled cleanly inside the carved-out C / L / O borders
   const featureGroups = groupContiguousFeatures(layout.features);
   for (const fg of featureGroups) {
-    buildFeatureGroup(root, fg, layout, tilePitch);
-  }
-
-  const rimX = halfX + 0.68;
-  const rimZ = halfZ + 0.68;
-  const farX = halfX + 0.96;
-  const farZ = halfZ + 0.96;
-
-  if (city.id === 'kyoto') {
-    addBox(root, spanX + 1.8, 0.16, 0.58, 0, -0.78, farZ + 0.05, 0x38a3a5, { castShadow: false });
-    addBox(root, 0.58, 0.16, spanZ + 1.22, farX + 0.05, -0.78, -0.29, 0x38a3a5, { castShadow: false });
-    addStoneLantern(root, -rimX, rimZ, 0.88);
-    addStoneLantern(root, rimX, -rimZ, 0.88);
-    addVoxelTree(root, -rimX - 0.1, -rimZ - 0.1, 0.68, [0xf9a8d4, 0xf472b6, 0xfce7f3], 0x5c3d2e, 0.78);
-    [
-      [rimX + 0.12, rimZ + 0.06, 1.35],
-      [rimX - 0.08, rimZ + 0.18, 1.08],
-      [rimX + 0.22, rimZ - 0.12, 1.2]
-    ].forEach(([bx, bz, bh]) => {
-      addBox(root, 0.11, bh, 0.11, bx, bh / 2 - 0.05, bz, 0x4caf50);
-      addBox(root, 0.36, 0.24, 0.36, bx, bh + 0.04, bz, 0x388e3c);
-    });
-  } else if (city.id === 'tokyo') {
-    addBox(root, spanX + 1.12, 0.08, 0.09, 0, -0.02, rimZ - 0.08, 0x38bdf8, {
-      emissive: 0x38bdf8,
-      emissiveIntensity: 1.05,
-      castShadow: false
-    });
-    addBox(root, spanX + 1.12, 0.08, 0.09, 0, -0.02, -rimZ + 0.08, 0xf43f5e, {
-      emissive: 0xf43f5e,
-      emissiveIntensity: 1.05,
-      castShadow: false
-    });
-    addBox(root, 0.09, 0.08, spanZ + 0.94, rimX - 0.08, -0.02, 0, 0xf43f5e, {
-      emissive: 0xf43f5e,
-      emissiveIntensity: 1.05,
-      castShadow: false
-    });
-    addBox(root, 0.09, 0.08, spanZ + 0.94, -rimX + 0.08, -0.02, 0, 0x38bdf8, {
-      emissive: 0x38bdf8,
-      emissiveIntensity: 1.05,
-      castShadow: false
-    });
-    for (const [cx, cz, col] of [
-      [-rimX, -rimZ, 0x38bdf8],
-      [rimX, -rimZ, 0xf43f5e],
-      [-rimX, rimZ, 0x10b981],
-      [rimX, rimZ, 0xfacc15]
-    ] as Array<[number, number, number]>) {
-      addBox(root, 0.18, 0.76, 0.18, cx, 0.25, cz, 0x1e293b);
-      addBox(root, 0.26, 0.3, 0.26, cx, 0.74, cz, col, {
-        emissive: col,
-        emissiveIntensity: 1.2
-      });
-    }
-  } else if (city.id === 'hongkong') {
-    addBox(root, spanX + 0.4, 0.03, 0.16, 0, 0.005, halfZ + 0.22, 0xd9a441, { castShadow: false });
-    addBox(root, 0.16, 0.03, spanZ + 0.24, halfX + 0.22, 0.005, -0.08, 0xd9a441, { castShadow: false });
-    addBox(root, spanX + 1.8, 0.14, 0.62, 0, -0.78, farZ + 0.06, 0x0d9488, { castShadow: false });
-    addBox(root, 0.62, 0.14, spanZ + 1.18, farX + 0.06, -0.78, -0.31, 0x0d9488, { castShadow: false });
-    for (const [cx, cz] of [
-      [-rimX, -rimZ],
-      [rimX, -rimZ],
-      [-rimX, rimZ],
-      [rimX, rimZ]
-    ]) {
-      addBox(root, 0.18, 0.52, 0.18, cx, 0.2, cz, 0xdc2626);
-      addBox(root, 0.26, 0.12, 0.26, cx, 0.5, cz, 0xfacc15);
-    }
-  } else {
-    for (let i = -2; i <= 2; i += 2) {
-      addBox(root, 1.3, 0.04, 0.18, i * tilePitch, 0.005, halfZ + 0.22, 0xeab308, { castShadow: false });
-      addBox(root, 0.18, 0.04, 1.3, halfX + 0.22, 0.005, i * tilePitch, 0xeab308, { castShadow: false });
-    }
-    addBox(root, 1.15, 0.03, 0.36, -1.6, 0.005, -halfZ - 0.24, 0x2d333b, { castShadow: false });
-    addBox(root, 0.36, 0.03, 1.15, -halfX - 0.24, 0.005, 1.6, 0x2d333b, { castShadow: false });
-    addBox(root, 0.18, 0.38, 0.18, rimX, 0.12, rimZ, 0xdc2626);
-    addBox(root, 0.13, 0.94, 0.13, -rimX, 0.36, -rimZ, 0x1e293b);
-    addBox(root, 0.24, 0.24, 0.24, -rimX, 0.92, -rimZ, 0xfef08a, {
-      emissive: 0xfbbf24,
-      emissiveIntensity: 0.78
-    });
+    buildFeatureGroup(root, fg, layout, playableSet, tilePitch);
   }
 
   return root;
