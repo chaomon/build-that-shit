@@ -2,19 +2,29 @@ export type CityId = 'kyoto' | 'tokyo' | 'hongkong' | 'nyc';
 
 export type BuildingKind = 'b1' | 'b2' | 'b3' | 'b4' | 'b5' | 'b6' | 'b7' | 'b8' | 'b9';
 
-export type TileKind =
-  | BuildingKind
-  | 'bear'
-  | 'ninja'
-  | 'tombstone'
-  | 'shrine1'
-  | 'shrine2'
-  | 'rock'
-  | 'mountain'
-  | 'chest'
-  | 'big_chest';
+export type TileKind = BuildingKind | 'roamer' | 'jumper' | 'landmark' | 'grand_landmark';
 
-export type PieceKind = 'b1' | 'b2' | 'b3' | 'b4' | 'bear' | 'ninja' | 'crystal' | 'bot';
+export type PieceKind = 'b1' | 'b2' | 'b3' | 'b4' | 'roamer' | 'jumper' | 'blueprint' | 'crane';
+
+export type BoardFeatureKind = 'water' | 'harbor' | 'crossing' | 'park';
+
+export type BoardFeatureCell = {
+  r: number;
+  c: number;
+  kind: BoardFeatureKind;
+};
+
+export type CityTwistId = 'zen_pond' | 'hk_density' | 'tokyo_overclock' | 'nyc_avenue';
+
+export type CityBoardLayout = {
+  cityId: CityId;
+  rows: number;
+  cols: number;
+  twist: CityTwistId;
+  twistTitle: string;
+  twistDesc: string;
+  features: BoardFeatureCell[];
+};
 
 export type GameModeType = 'classic' | 'daily';
 
@@ -29,6 +39,12 @@ export type Coord = {
   c: number;
 };
 
+export type CraneCarry = {
+  kind: TileKind;
+  isSuper: boolean;
+  from: Coord;
+};
+
 export type MergeStep = {
   fromCoords: Coord[];
   to: Coord;
@@ -37,54 +53,76 @@ export type MergeStep = {
   isSuper: boolean;
   points: number;
   chainDepth: number;
+  bonusTag?: string;
 };
 
-export type BearMove = {
+export type HazardMove = {
   id: number;
-  kind: 'bear' | 'ninja';
+  kind: 'roamer' | 'jumper';
   from: Coord;
   to: Coord;
 };
 
-export type TrappedBear = {
+export type TrappedHazard = {
   id: number;
-  kind: 'bear' | 'ninja';
+  kind: 'roamer' | 'jumper';
   at: Coord;
 };
 
 export type TurnResult = {
   ok: boolean;
   reason?: string;
-  action: 'place' | 'crystal' | 'bot' | 'chest' | 'store' | 'swap';
+  action:
+    | 'place'
+    | 'blueprint'
+    | 'crane_pick'
+    | 'crane_drop'
+    | 'crane_cancel'
+    | 'crane_seal'
+    | 'crane_demolish'
+    | 'grant'
+    | 'hold'
+    | 'swap';
   at?: Coord;
   placedKind?: TileKind;
   merges: MergeStep[];
-  bearMoves: BearMove[];
-  trappedBears: TrappedBear[];
-  tombstoneMerges: MergeStep[];
+  hazardMoves: HazardMove[];
+  trappedHazards: TrappedHazard[];
+  landmarkMerges: MergeStep[];
   scoreDelta: number;
   pointsPenalty: number;
-  chestCollected?: {
-    kind: 'chest' | 'big_chest';
+  grantCollected?: {
     isSuper: boolean;
     points: number;
   };
+  craneCarry: CraneCarry | null;
   gameOver: boolean;
   endGameBonus: number;
 };
 
 export type PreviewInfo = {
   valid: boolean;
-  mode: 'place' | 'crystal' | 'bot' | 'chest' | 'store' | 'invalid';
+  mode:
+    | 'place'
+    | 'blueprint'
+    | 'crane_pick'
+    | 'crane_drop'
+    | 'crane_cancel'
+    | 'crane_seal'
+    | 'crane_demolish'
+    | 'grant'
+    | 'invalid';
   resultingKind?: TileKind;
   isSuper?: boolean;
   inspectedKind?: TileKind;
   inspectedSuper?: boolean;
+  inspectedFeature?: BoardFeatureKind;
   mergeCoords: Coord[];
   chainCount: number;
-  trapsBears: Coord[];
+  trapsHazards: Coord[];
   label: string;
   sublabel?: string;
+  bonusTag?: string;
 };
 
 export type RunStats = {
@@ -93,8 +131,8 @@ export type RunStats = {
   highestBuilding: BuildingKind;
   bestChain: number;
   supersBuilt: number;
-  bearsTrapped: number;
-  chestsOpened: number;
+  hazardsSealed: number;
+  grantsClaimed: number;
   endGameBonus: number;
   mulligansLeft: number;
 };
@@ -112,6 +150,9 @@ export type CityConfig = {
   name: string;
   subtitle: string;
   badge: string;
+  gridLabel: string;
+  twistTitle: string;
+  twistDesc: string;
   skyTop: string;
   skyBottom: string;
   fogColor: number;
@@ -133,25 +174,31 @@ export type CityConfig = {
     highTier: string;
     gameOver: string;
   };
-  tiles: Record<TileKind | 'crystal' | 'bot', TileThemeMeta>;
+  tiles: Record<TileKind | 'blueprint' | 'crane', TileThemeMeta>;
 };
 
 export type EngineSnapshot = {
+  cityId: CityId;
+  rows: number;
+  cols: number;
   board: BoardCell[][];
   currentPiece: PieceKind;
   heldPiece: PieceKind | null;
+  craneCarry: CraneCarry | null;
   stats: RunStats;
   gameOver: boolean;
 };
 
 export type SerializedEngineState = {
-  version: 1;
+  version: 2;
+  cityId: CityId;
   board: BoardCell[][];
   currentPiece: PieceKind;
   heldPiece: PieceKind | null;
+  craneCarry: CraneCarry | null;
   stats: RunStats;
   nextId: number;
-  bearStreak: number;
+  hazardStreak: number;
   turnsSinceUtility: number;
   gameOver: boolean;
   rngState: number | null;

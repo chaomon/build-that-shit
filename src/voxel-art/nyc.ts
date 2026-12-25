@@ -3,12 +3,13 @@ import type { TileKind } from '../types';
 import {
   addBox,
   addHazardRing,
+  addLandmarkAura,
   addRecessedWindows,
   addStripedAwning
 } from './primitives';
 import { buildSharedTile } from './shared';
 
-export function buildNycTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot'): number {
+export function buildNycTile(g: THREE.Group, kind: TileKind | 'blueprint' | 'crane'): number {
   switch (kind) {
     case 'b1': {
       // Sculpted Red NYC Fire Hydrant + Iron Street Grate + yellow curb strip!
@@ -174,7 +175,7 @@ export function buildNycTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot')
       g.userData.floatPivot = fp;
       return 3.6;
     }
-    case 'bear': {
+    case 'roamer': {
       // Iconic NYC Pizza Rat — plump rat holding a HUGE cheesy pepperoni slice across its front (super clear from 58°!)
       addHazardRing(g, 0xeab308, false);
       const body = new THREE.Group();
@@ -212,7 +213,7 @@ export function buildNycTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot')
       g.userData.tailPivot = tail;
       return 1.3;
     }
-    case 'ninja': {
+    case 'jumper': {
       // Midtown Pigeon — plump teardrop bird + iridescent emerald/purple neck band + fluttering wings!
       addHazardRing(g, 0x38bdf8, true);
       const body = new THREE.Group();
@@ -250,16 +251,9 @@ export function buildNycTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot')
       g.userData.wingR = wingR;
       return 1.24;
     }
-    case 'tombstone': {
-      // Metro Concrete Marker Bollard with yellow band
-      addBox(g, 0.64, 0.16, 0.64, 0, 0.08, 0, 0x4b5563);
-      addBox(g, 0.32, 0.56, 0.32, 0, 0.44, 0, 0x94a3b8);
-      addBox(g, 0.38, 0.12, 0.38, 0, 0.64, 0, 0xfacc15);
-      addBox(g, 0.26, 0.08, 0.26, 0, 0.76, 0, 0xf8fafc);
-      return 0.88;
-    }
-    case 'shrine1': {
-      // Central Park Stone Arch with lush green trees overhead
+    case 'landmark': {
+      // Central Park Stone Arch with lush green trees overhead (+25% neighbor aura)
+      addLandmarkAura(g, 0x84cc16, false);
       addBox(g, 1.18, 0.12, 0.92, 0, 0.06, 0, 0x5c8d47);
       addBox(g, 0.26, 0.88, 0.26, -0.36, 0.54, 0, 0x78716c);
       addBox(g, 0.26, 0.88, 0.26, 0.36, 0.54, 0, 0x78716c);
@@ -268,11 +262,12 @@ export function buildNycTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot')
       addBox(g, 0.46, 0.24, 0.42, 0.28, 1.26, 0, 0x6ab04c);
       return 1.48;
     }
-    case 'shrine2': {
-      // Grand Central Beaux-Arts Terminal with iconic turquoise roof & golden clock!
+    case 'grand_landmark': {
+      // Grand Central Beaux-Arts Terminal (+50% aura / Grant!)
+      addLandmarkAura(g, 0xf59e0b, true);
       addBox(g, 1.32, 0.16, 1.24, 0, 0.08, 0, 0x9ca3af);
       addBox(g, 1.12, 0.82, 0.94, 0, 0.56, 0, 0xd6d3d1);
-      addBox(g, 1.04, 0.16, 1.04, 0, 1.05, 0, 0x15803d); // signature turquoise-green roof
+      addBox(g, 1.04, 0.16, 1.04, 0, 1.05, 0, 0x15803d);
       addBox(g, 0.72, 0.14, 0.76, 0, 1.2, 0, 0x0f766e);
       addBox(g, 0.34, 0.34, 0.12, 0, 0.86, 0.51, 0xfacc15, { emissive: 0xf59e0b, emissiveIntensity: 0.72 });
       return 1.34;

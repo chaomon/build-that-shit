@@ -4,13 +4,14 @@ import {
   addBox,
   addBoxAC,
   addHazardRing,
+  addLandmarkAura,
   addOverhangSign,
   addRecessedWindows,
   addStripedAwning
 } from './primitives';
 import { buildSharedTile } from './shared';
 
-export function buildHongKongTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot'): number {
+export function buildHongKongTile(g: THREE.Group, kind: TileKind | 'blueprint' | 'crane'): number {
   switch (kind) {
     case 'b1': {
       // Iconic Red Dai Pai Dong Stools + Blue Plastic Crate + produce!
@@ -161,7 +162,7 @@ export function buildHongKongTile(g: THREE.Group, kind: TileKind | 'crystal' | '
       g.userData.floatPivot = fp;
       return 3.45;
     }
-    case 'bear': {
+    case 'roamer': {
       // Street Lion Dancer — huge ornate red/gold/white lion head tilted up + flowing gold-scaled silk cape!
       addHazardRing(g, 0xdc2626, false);
       const body = new THREE.Group();
@@ -197,7 +198,7 @@ export function buildHongKongTile(g: THREE.Group, kind: TileKind | 'crystal' | '
       g.userData.tailPivot = tail;
       return 1.48;
     }
-    case 'ninja': {
+    case 'jumper': {
       // Kowloon Alley Cat — sleek black tuxedo cat with tilted-up emerald eyes, red collar, gold bell & upright tail!
       addHazardRing(g, 0x4ade80, true);
       const body = new THREE.Group();
@@ -231,20 +232,9 @@ export function buildHongKongTile(g: THREE.Group, kind: TileKind | 'crystal' | '
       g.userData.tailPivot = tail;
       return 1.3;
     }
-    case 'tombstone': {
-      // Ornate Bronze Incense Censer with glowing red incense sticks
-      addBox(g, 0.66, 0.14, 0.66, 0, 0.07, 0, 0x57534e);
-      addBox(g, 0.48, 0.36, 0.48, 0, 0.32, 0, 0xb45309);
-      addBox(g, 0.56, 0.09, 0.56, 0, 0.54, 0, 0xf59e0b);
-      addBox(g, 0.1, 0.2, 0.12, -0.28, 0.4, 0, 0xd97706); // handles
-      addBox(g, 0.1, 0.2, 0.12, 0.28, 0.4, 0, 0xd97706);
-      addBox(g, 0.06, 0.26, 0.06, -0.08, 0.7, 0, 0xdc2626);
-      addBox(g, 0.06, 0.28, 0.06, 0.08, 0.71, 0, 0xdc2626);
-      addBox(g, 0.08, 0.08, 0.08, -0.08, 0.85, 0, 0xf97316, { emissive: 0xf97316, emissiveIntensity: 1.0, castShadow: false });
-      return 0.94;
-    }
-    case 'shrine1': {
-      // Iconic Red & Gold Pawn Shop Arch Sign
+    case 'landmark': {
+      // Iconic Red & Gold Pawn Shop Arch Sign (+25% neighbor aura)
+      addLandmarkAura(g, 0xfbbf24, false);
       addBox(g, 1.08, 0.14, 0.88, 0, 0.07, 0, 0x78716c);
       addBox(g, 0.18, 0.94, 0.18, -0.34, 0.58, 0, 0x991b1b);
       addBox(g, 0.18, 0.94, 0.18, 0.34, 0.58, 0, 0x991b1b);
@@ -253,8 +243,9 @@ export function buildHongKongTile(g: THREE.Group, kind: TileKind | 'crystal' | '
       addBox(g, 1.12, 0.12, 0.36, 0, 1.34, 0, 0xfacc15);
       return 1.44;
     }
-    case 'shrine2': {
-      // Wong Tai Sin Golden Hall with tiered gold eaves & crimson pillars
+    case 'grand_landmark': {
+      // Wong Tai Sin Golden Hall (+50% aura / Grant!)
+      addLandmarkAura(g, 0xf59e0b, true);
       addBox(g, 1.3, 0.16, 1.28, 0, 0.08, 0, 0x9ca3af);
       addBox(g, 1.02, 0.78, 0.9, 0, 0.54, 0, 0xb91c1c);
       addBox(g, 0.44, 0.48, 0.08, 0, 0.4, 0.48, 0xfef08a, { emissive: 0xf59e0b, emissiveIntensity: 0.55 });

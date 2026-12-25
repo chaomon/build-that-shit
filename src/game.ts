@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { TownAudio } from './audio';
 import { CITIES } from './cities';
-import { GRID_SIZE, STOREHOUSE, TripleTownEngine, isBuilding, isStorehouse } from './engine';
+import { CityPuzzleEngine, getCityLayout, isBuilding } from './engine';
 import type {
+  CityBoardLayout,
   CityConfig,
   CityId,
   Coord,
@@ -94,10 +95,7 @@ function coordKey(r: number, c: number): string {
 }
 
 function tierIndex(kind: TileKind): number {
-  const order: TileKind[] = [
-    'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9',
-    'tombstone', 'shrine1', 'shrine2', 'chest', 'big_chest'
-  ];
+  const order: TileKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'landmark', 'grand_landmark'];
   const idx = order.indexOf(kind);
   return idx >= 0 ? idx : 0;
 }
@@ -107,7 +105,8 @@ export class BuildThatShitGame {
   private overlayEl: HTMLElement;
   private callbacks: GameCallbacks;
   public audio = new TownAudio();
-  private engine = new TripleTownEngine();
+  private engine = new CityPuzzleEngine();
+  private layout: CityBoardLayout = getCityLayout('kyoto');
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -138,18 +137,16 @@ export class BuildThatShitGame {
   private corneredGeo: THREE.RingGeometry;
 
   private previewPillEl: HTMLDivElement;
-  private holdBadgeEl: HTMLDivElement;
   private nudgeBadgeEl: HTMLDivElement;
 
   private hitPlanes: THREE.Mesh[] = [];
   private tileMeshes = new Map<number, THREE.Group>();
   private meshByCoord = new Map<string, { id: number; group: THREE.Group; kind: TileKind; isSuper: boolean }>();
   private highlightMeshes = new Map<string, THREE.Mesh>();
-  private highlightBaseMats: Record<'merge' | 'trap' | 'store' | 'invalid' | 'bot' | 'chest', THREE.MeshBasicMaterial>;
+  private highlightBaseMats: Record<'merge' | 'trap' | 'carry' | 'invalid' | 'crane' | 'grant', THREE.MeshBasicMaterial>;
 
-  private heldMesh: THREE.Group | null = null;
   private ghostMesh: THREE.Group | null = null;
-  private ghostPieceKind: PieceKind | null = null;
+  private ghostRenderKey: string | null = null;
 
   private city: CityConfig = CITIES.kyoto;
   private mode: 'attract' | 'playing' | 'paused' | 'gameover' = 'attract';
@@ -158,7 +155,6 @@ export class BuildThatShitGame {
   private cameraDistance = 30;
   private lookTargetZ = 0.45;
   private lookTargetY = 0.25;
-  private hoveredCoord: Coord | null = null;
   private activeCoord: Coord | null = null;
   private lastValidCoord: Coord | null = null;
   private isDragging = false;
@@ -249,11 +245,6 @@ export class BuildThatShitGame {
     this.previewPillEl.className = 'board-preview-pill hidden';
     this.overlayEl.appendChild(this.previewPillEl);
 
-    this.holdBadgeEl = document.createElement('div');
-    this.holdBadgeEl.className = 'storehouse-badge hidden';
-    this.holdBadgeEl.textContent = 'HOLD';
-    this.overlayEl.appendChild(this.holdBadgeEl);
-
     this.nudgeBadgeEl = document.createElement('div');
     this.nudgeBadgeEl.className = 'drag-nudge-badge hidden';
     this.nudgeBadgeEl.textContent = 'Drag & release';
@@ -262,13 +253,12 @@ export class BuildThatShitGame {
     this.highlightBaseMats = {
       merge: new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.58, depthWrite: false }),
       trap: new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.64, depthWrite: false }),
-      store: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.56, depthWrite: false }),
-      bot: new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.58, depthWrite: false }),
-      chest: new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.62, depthWrite: false }),
+      carry: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.56, depthWrite: false }),
+      crane: new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.58, depthWrite: false }),
+      grant: new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.62, depthWrite: false }),
       invalid: new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.36, depthWrite: false })
     };
 
-    this.buildHitPlanes();
     this.setCity('kyoto');
     this.handleResize();
 
@@ -308,9 +298,9 @@ export class BuildThatShitGame {
   public getBoardDiscoveredKinds(): TileKind[] {
     const out = new Set<TileKind>();
     const board = this.engine.getBoard();
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        const cell = board[r][c];
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        const cell = board[r]?.[c];
         if (cell) out.add(cell.kind);
       }
     }
@@ -328,7 +318,6 @@ export class BuildThatShitGame {
     this.dragPointerId = null;
     this.clearGhost();
     this.syncBoardMeshesInstant();
-    this.syncHeldMesh();
     this.refreshCorneredRings();
     this.emitState();
     this.resetWaitingGhost(this.lastValidCoord);
@@ -344,25 +333,24 @@ export class BuildThatShitGame {
 
   public setCity(cityId: CityId): void {
     this.city = CITIES[cityId];
+    this.layout = getCityLayout(cityId);
     this.audio.setCity(this.city);
 
     // Apply sky backdrop with subtle radial depth vignette behind the board
     this.container.style.background = `radial-gradient(ellipse 72% 62% at 50% 48%, transparent 0%, rgba(15, 23, 42, ${this.city.isNight ? 0.34 : 0.14}) 100%), linear-gradient(180deg, ${this.city.skyTop} 0%, ${this.city.skyBottom} 100%)`;
-    this.scene.fog = new THREE.Fog(
-      this.city.fogColor,
-      this.cameraDistance + 11,
-      this.cameraDistance + 48
-    );
     this.hemiLight.color.setHex(this.city.ambientColor);
     this.hemiLight.intensity = this.city.ambientIntensity;
     this.sunLight.color.setHex(this.city.sunColor);
     this.sunLight.intensity = this.city.sunIntensity;
 
+    // Rebuild hit planes & highlights for this city's variable grid shape
+    this.buildHitPlanes();
+
     // Rebuild recessed city surround (cached per city for instant carousel swaps & zero leaks)
     this.clearGroup(this.surroundGroup);
     let cachedSurround = this.surroundCache.get(cityId);
     if (!cachedSurround) {
-      cachedSurround = createCitySurround(this.city, GRID_SIZE, TILE_PITCH);
+      cachedSurround = createCitySurround(this.city, this.layout.rows, this.layout.cols, TILE_PITCH);
       this.surroundCache.set(cityId, cachedSurround);
     }
     this.surroundGroup.add(cachedSurround.group);
@@ -370,8 +358,11 @@ export class BuildThatShitGame {
 
     // Rebuild island base & ambient particles
     this.clearGroup(this.dioramaGroup);
-    this.dioramaGroup.add(createDioramaBase(this.city, GRID_SIZE, TILE_PITCH));
+    this.dioramaGroup.add(createDioramaBase(this.city, this.layout, TILE_PITCH));
     this.rebuildAmbientMotes();
+
+    // Reframe camera smoothly for 6×6 / 6×7 / 7×7 grid dimensions
+    this.handleResize();
 
     // Rebuild active meshes for new city aesthetics
     this.clearGhost();
@@ -379,7 +370,6 @@ export class BuildThatShitGame {
       this.renderAttractBoard();
     } else {
       this.syncBoardMeshesInstant();
-      this.syncHeldMesh();
       if (this.mode === 'playing') {
         this.refreshCorneredRings();
         this.resetWaitingGhost(this.activeCoord);
@@ -399,8 +389,6 @@ export class BuildThatShitGame {
     this.cameraAngle = BASE_CAMERA_ANGLE;
     this.targetAngle = BASE_CAMERA_ANGLE;
     this.cameraShake = 0;
-    this.updateCameraTransform(0);
-    this.hoveredCoord = null;
     this.activeCoord = null;
     this.lastValidCoord = null;
     this.isDragging = false;
@@ -416,13 +404,15 @@ export class BuildThatShitGame {
     if (opts?.hydrate) {
       this.engine.hydrate(opts.hydrate);
     } else if (typeof opts?.seed === 'number') {
-      this.engine.reset(true, opts.seed);
+      this.engine.reset(true, opts.seed, this.city.id);
     } else {
       this.engine.useRandomRng();
-      this.engine.reset(true);
+      this.engine.reset(true, undefined, this.city.id);
     }
+    this.layout = this.engine.getLayout();
+    this.buildHitPlanes();
+    this.handleResize();
     this.syncBoardMeshesInstant();
-    this.syncHeldMesh();
     this.refreshCorneredRings();
     this.emitState();
     this.resetWaitingGhost(null);
@@ -431,7 +421,6 @@ export class BuildThatShitGame {
   public enterTitleMode(): void {
     this.mode = 'attract';
     this.viewTownMode = false;
-    this.hoveredCoord = null;
     this.activeCoord = null;
     this.lastValidCoord = null;
     this.isDragging = false;
@@ -443,7 +432,6 @@ export class BuildThatShitGame {
     this.clearGhost();
     this.clearFloatingLabels();
     this.previewPillEl.classList.add('hidden');
-    this.holdBadgeEl.classList.add('hidden');
     this.nudgeBadgeEl.classList.add('hidden');
     this.renderAttractBoard();
     this.callbacks.onPreviewChange(null, null);
@@ -467,10 +455,10 @@ export class BuildThatShitGame {
     this.audio.playHover();
   }
 
-  public useStorehouse(): void {
+  public useHold(): void {
     if (this.mode !== 'playing') return;
     this.audio.unlock();
-    const res = this.engine.useStorehouse();
+    const res = this.engine.useHold();
     if (!res.ok) {
       this.audio.playInvalid();
       return;
@@ -478,13 +466,7 @@ export class BuildThatShitGame {
     this.audio.playStore();
     this.isDragging = false;
     this.dragPointerId = null;
-    this.syncHeldMesh();
     this.clearGhost();
-    const stPos = this.coordToWorld(STOREHOUSE.r, STOREHOUSE.c);
-    this.spawnBurst(stPos.x, 0.5, stPos.z, this.city.isNight ? 0x38bdf8 : 0xfbbf24, 10);
-    if (this.heldMesh) {
-      this.popAnims.push({ mesh: this.heldMesh, age: 0, duration: 0.22, fromY: 0.65 });
-    }
     this.emitState();
     this.resetWaitingGhost(this.lastValidCoord);
   }
@@ -509,7 +491,6 @@ export class BuildThatShitGame {
     this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.renderer.domElement.removeEventListener('pointercancel', this.handlePointerCancel);
     this.previewPillEl.remove();
-    this.holdBadgeEl.remove();
     this.nudgeBadgeEl.remove();
     this.renderer.dispose();
   }
@@ -517,14 +498,16 @@ export class BuildThatShitGame {
   // --- Coordinate Mapping ---
   private coordToWorld(r: number, c: number): THREE.Vector3 {
     return new THREE.Vector3(
-      (c - (GRID_SIZE - 1) / 2) * TILE_PITCH,
+      (c - (this.layout.cols - 1) / 2) * TILE_PITCH,
       0,
-      (r - (GRID_SIZE - 1) / 2) * TILE_PITCH
+      (r - (this.layout.rows - 1) / 2) * TILE_PITCH
     );
   }
 
   private buildHitPlanes(): void {
     this.clearGroup(this.hitGroup);
+    this.clearGroup(this.highlightGroup);
+    this.highlightMeshes.clear();
     this.hitPlanes = [];
     const hitGeo = new THREE.PlaneGeometry(TILE_PITCH - 0.04, TILE_PITCH - 0.04);
     hitGeo.rotateX(-Math.PI / 2);
@@ -538,8 +521,8 @@ export class BuildThatShitGame {
     const hlGeo = new THREE.PlaneGeometry(TILE_PITCH - 0.14, TILE_PITCH - 0.14);
     hlGeo.rotateX(-Math.PI / 2);
 
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
         const pos = this.coordToWorld(r, c);
         const plane = new THREE.Mesh(hitGeo, hitMat);
         plane.position.set(pos.x, 0.05, pos.z);
@@ -612,8 +595,7 @@ export class BuildThatShitGame {
 
   private renderAttractBoard(): void {
     this.clearTileMeshes();
-    this.clearHeldMesh();
-    const layout = createAttractBoardLayout();
+    const layout = createAttractBoardLayout(this.layout);
     let seq = 1;
     for (const item of layout) {
       const mesh = createTileMesh(this.city.id, item.kind, Boolean(item.isSuper));
@@ -622,20 +604,15 @@ export class BuildThatShitGame {
       this.tilesGroup.add(mesh);
       const id = seq++;
       this.tileMeshes.set(id, mesh);
-      this.meshByCoord.set(coordKey(item.r, item.c), {
-        id,
-        group: mesh,
-        kind: item.kind,
-        isSuper: Boolean(item.isSuper)
-      });
+      if (item.kind !== 'blueprint' && item.kind !== 'crane') {
+        this.meshByCoord.set(coordKey(item.r, item.c), {
+          id,
+          group: mesh,
+          kind: item.kind,
+          isSuper: Boolean(item.isSuper)
+        });
+      }
     }
-    // Also place city bot inside the storehouse on the attract diorama!
-    const demoHold = createTileMesh(this.city.id, 'bot', false);
-    const sp = this.coordToWorld(STOREHOUSE.r, STOREHOUSE.c);
-    demoHold.position.set(sp.x, 0.14, sp.z);
-    demoHold.scale.setScalar(0.82);
-    this.tilesGroup.add(demoHold);
-    this.heldMesh = demoHold;
   }
 
   private clearTileMeshes(): void {
@@ -645,22 +622,14 @@ export class BuildThatShitGame {
     this.popAnims = [];
     this.flyAnims = [];
     this.hopAnims = [];
-    this.heldMesh = null;
-  }
-
-  private clearHeldMesh(): void {
-    if (this.heldMesh) {
-      this.tilesGroup.remove(this.heldMesh);
-      this.heldMesh = null;
-    }
   }
 
   private syncBoardMeshesInstant(): void {
     this.clearTileMeshes();
     const board = this.engine.getBoard();
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        const cell = board[r][c];
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        const cell = board[r]?.[c];
         if (!cell) continue;
         const mesh = createTileMesh(this.city.id, cell.kind, cell.isSuper);
         const pos = this.coordToWorld(r, c);
@@ -677,36 +646,38 @@ export class BuildThatShitGame {
     }
   }
 
-  private syncHeldMesh(): void {
-    this.clearHeldMesh();
-    const held = this.engine.getHeldPiece();
-    if (!held) return;
-    const mesh = createTileMesh(this.city.id, held, false);
-    const sp = this.coordToWorld(STOREHOUSE.r, STOREHOUSE.c);
-    mesh.position.set(sp.x, 0.14, sp.z);
-    mesh.scale.setScalar(0.78);
-    this.tilesGroup.add(mesh);
-    this.heldMesh = mesh;
-  }
-
   // --- Ghost & Highlights ---
   private findDefaultWaitingCoord(preferNear: Coord | null): Coord {
     const board = this.engine.getBoard();
     const piece = this.engine.getCurrentPiece();
-    const targetR = preferNear && !isStorehouse(preferNear.r, preferNear.c) ? preferNear.r : 2.5;
-    const targetC = preferNear && !isStorehouse(preferNear.r, preferNear.c) ? preferNear.c : 2.5;
+    const carry = this.engine.getCraneCarry();
+    const targetR = preferNear ? preferNear.r : (this.layout.rows - 1) / 2;
+    const targetC = preferNear ? preferNear.c : (this.layout.cols - 1) / 2;
 
     let best: Coord | null = null;
     let bestScore = Infinity;
 
-    if (piece === 'bot') {
-      for (let r = 0; r < GRID_SIZE; r++) {
-        for (let c = 0; c < GRID_SIZE; c++) {
-          if (isStorehouse(r, c)) continue;
+    if (carry) {
+      for (let r = 0; r < this.layout.rows; r++) {
+        for (let c = 0; c < this.layout.cols; c++) {
+          if (!this.engine.isPlayable(r, c) || board[r][c] !== null) continue;
+          const dist = Math.hypot(r - targetR, c - targetC);
+          if (dist < bestScore) {
+            bestScore = dist;
+            best = { r, c };
+          }
+        }
+      }
+      return best ?? { ...carry.from };
+    }
+
+    if (piece === 'crane') {
+      for (let r = 0; r < this.layout.rows; r++) {
+        for (let c = 0; c < this.layout.cols; c++) {
+          if (!this.engine.isPlayable(r, c)) continue;
           const cell = board[r][c];
-          if (!cell || cell.kind === 'chest' || cell.kind === 'big_chest') continue;
-          const priorityBias =
-            cell.kind === 'bear' || cell.kind === 'ninja' || cell.kind === 'mountain' ? -20 : 0;
+          if (!cell || cell.kind === 'grand_landmark') continue;
+          const priorityBias = cell.kind === 'roamer' || cell.kind === 'jumper' ? -20 : 0;
           const dist = Math.hypot(r - targetR, c - targetC) + priorityBias;
           if (dist < bestScore) {
             bestScore = dist;
@@ -717,9 +688,25 @@ export class BuildThatShitGame {
       if (best) return best;
     }
 
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (isStorehouse(r, c)) continue;
+    if (piece === 'blueprint') {
+      for (let r = 0; r < this.layout.rows; r++) {
+        for (let c = 0; c < this.layout.cols; c++) {
+          if (!this.engine.isPlayable(r, c)) continue;
+          const p = this.engine.previewPlacement(r, c);
+          if (!p.valid || p.mode !== 'blueprint') continue;
+          const dist = Math.hypot(r - targetR, c - targetC) - p.chainCount * 2;
+          if (dist < bestScore) {
+            bestScore = dist;
+            best = { r, c };
+          }
+        }
+      }
+      if (best) return best;
+    }
+
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.engine.isPlayable(r, c)) continue;
         if (board[r][c] !== null) continue;
         const dist = Math.hypot(r - targetR, c - targetC);
         if (dist < bestScore) {
@@ -730,23 +717,19 @@ export class BuildThatShitGame {
     }
     if (best) return best;
 
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (isStorehouse(r, c)) continue;
-        const cell = board[r][c];
-        if (cell && (cell.kind === 'chest' || cell.kind === 'big_chest')) {
-          return { r, c };
-        }
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.engine.isPlayable(r, c)) continue;
+        if (board[r][c]?.kind === 'grand_landmark') return { r, c };
       }
     }
-    return { ...STOREHOUSE };
+    return { r: 0, c: 0 };
   }
 
   private resetWaitingGhost(preferNear: Coord | null): void {
     const nextCoord = this.findDefaultWaitingCoord(preferNear);
     this.activeCoord = nextCoord;
     this.lastValidCoord = nextCoord;
-    this.hoveredCoord = null;
     this.refreshPreviewAt(nextCoord);
   }
 
@@ -758,7 +741,7 @@ export class BuildThatShitGame {
   private refreshCorneredRings(): void {
     this.clearCorneredRings();
     if (this.mode !== 'playing') return;
-    const cornered = this.engine.getCorneredBears();
+    const cornered = this.engine.getCorneredHazards();
     for (const p of cornered) {
       const wp = this.coordToWorld(p.r, p.c);
       const ring = new THREE.Mesh(this.corneredGeo, this.corneredMat);
@@ -780,16 +763,17 @@ export class BuildThatShitGame {
   private clearGhost(): void {
     this.clearGroup(this.ghostGroup);
     this.ghostMesh = null;
-    this.ghostPieceKind = null;
+    this.ghostRenderKey = null;
     this.ghostMaterials = [];
     this.ghostRing = null;
   }
 
-  private ensureGhostMesh(piece: PieceKind): void {
-    if (this.ghostMesh && this.ghostPieceKind === piece) return;
+  private ensureGhostMesh(kind: TileKind | 'blueprint' | 'crane', isSuper: boolean): void {
+    const key = `${this.city.id}_${kind}_${isSuper ? 1 : 0}`;
+    if (this.ghostMesh && this.ghostRenderKey === key) return;
     this.clearGhost();
-    this.ghostPieceKind = piece;
-    const mesh = createTileMesh(this.city.id, piece, false);
+    this.ghostRenderKey = key;
+    const mesh = createTileMesh(this.city.id, kind, isSuper);
     const mats: THREE.MeshLambertMaterial[] = [];
     mesh.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
@@ -825,17 +809,19 @@ export class BuildThatShitGame {
   }
 
   private setGhostVisibleAt(coord: Coord | null, preview: PreviewInfo | null): void {
-    if (!coord || (preview && preview.mode === 'chest' && !this.isDragging)) {
+    if (!coord || (preview && preview.mode === 'grant' && !this.isDragging)) {
       this.ghostGroup.visible = false;
       return;
     }
 
-    const piece = this.engine.getCurrentPiece();
+    const carry = this.engine.getCraneCarry();
+    const kind = carry ? carry.kind : this.engine.getCurrentPiece();
+    const isSuper = carry ? carry.isSuper : false;
     const wasHidden = !this.ghostGroup.visible;
-    this.ensureGhostMesh(piece);
+    this.ensureGhostMesh(kind, isSuper);
 
     const isValid = preview ? preview.valid : false;
-    const opacity = isValid ? (this.isDragging ? 0.78 : 0.62) : 0.36;
+    const opacity = isValid ? (this.isDragging ? 0.8 : 0.64) : 0.34;
     for (const m of this.ghostMaterials) {
       m.opacity = opacity;
     }
@@ -844,7 +830,7 @@ export class BuildThatShitGame {
       rm.color.setHex(
         !isValid
           ? 0xf43f5e
-          : preview?.mode === 'store'
+          : preview?.mode === 'crane_drop' || preview?.mode === 'crane_cancel'
             ? 0x38bdf8
             : preview && preview.mergeCoords.length >= 3
               ? 0xfbbf24
@@ -856,13 +842,7 @@ export class BuildThatShitGame {
     const pos = this.coordToWorld(coord.r, coord.c);
     this.ghostTargetPos.set(pos.x, 0, pos.z);
     if (wasHidden) {
-      const baseY = this.isDragging
-        ? piece === 'bot'
-          ? 0.7
-          : 0.44
-        : piece === 'bot'
-          ? 0.3
-          : 0.08;
+      const baseY = carry || kind === 'crane' ? 0.55 : this.isDragging ? 0.44 : 0.08;
       this.ghostGroup.position.set(pos.x, baseY, pos.z);
     }
     this.ghostGroup.visible = true;
@@ -882,6 +862,16 @@ export class BuildThatShitGame {
     const preview = this.engine.previewPlacement(coord.r, coord.c);
     this.currentPreview = preview;
     const board = this.engine.getBoard();
+    const carry = this.engine.getCraneCarry();
+
+    // Always highlight original pickup slot while carrying a Crane tile
+    if (carry) {
+      const fromHl = this.highlightMeshes.get(coordKey(carry.from.r, carry.from.c));
+      if (fromHl) {
+        fromHl.material = this.highlightBaseMats.carry;
+        fromHl.visible = true;
+      }
+    }
 
     if (!preview.valid) {
       const hl = this.highlightMeshes.get(coordKey(coord.r, coord.c));
@@ -895,12 +885,12 @@ export class BuildThatShitGame {
     }
 
     const modeMat =
-      preview.mode === 'store'
-        ? this.highlightBaseMats.store
-        : preview.mode === 'bot'
-          ? this.highlightBaseMats.bot
-          : preview.mode === 'chest'
-            ? this.highlightBaseMats.chest
+      preview.mode === 'crane_pick' || preview.mode === 'crane_cancel'
+        ? this.highlightBaseMats.carry
+        : preview.mode === 'crane_seal' || preview.mode === 'crane_demolish'
+          ? this.highlightBaseMats.crane
+          : preview.mode === 'grant'
+            ? this.highlightBaseMats.grant
             : this.highlightBaseMats.merge;
 
     this.previewTargetWorld = this.coordToWorld(coord.r, coord.c);
@@ -914,7 +904,10 @@ export class BuildThatShitGame {
           hl.visible = true;
         }
         const isSelf = p.r === coord.r && p.c === coord.c;
-        if (board[p.r][p.c] !== null && (!isSelf || preview.mode === 'bot' || preview.mode === 'chest')) {
+        if (
+          board[p.r]?.[p.c] !== null &&
+          (!isSelf || preview.mode === 'crane_seal' || preview.mode === 'grant' || preview.mode === 'blueprint')
+        ) {
           this.previewMergeKeys.add(key);
         }
       }
@@ -926,7 +919,7 @@ export class BuildThatShitGame {
       }
     }
 
-    for (const tp of preview.trapsBears) {
+    for (const tp of preview.trapsHazards) {
       const key = coordKey(tp.r, tp.c);
       const hl = this.highlightMeshes.get(key);
       if (hl) {
@@ -981,9 +974,8 @@ export class BuildThatShitGame {
     const coord = this.pickCoord(e.clientX, e.clientY);
     if (coord) {
       this.activeCoord = coord;
-      this.hoveredCoord = coord;
       const preview = this.engine.previewPlacement(coord.r, coord.c);
-      if (preview.valid && preview.mode !== 'store' && preview.mode !== 'chest') {
+      if (preview.valid && preview.mode !== 'grant') {
         this.lastValidCoord = coord;
       }
       this.audio.playHover();
@@ -1008,7 +1000,6 @@ export class BuildThatShitGame {
         (coord?.c ?? -1) !== (this.activeCoord?.c ?? -1);
       if (changed) {
         this.activeCoord = coord;
-        this.hoveredCoord = coord;
         if (coord) {
           this.audio.playHover();
           this.refreshPreviewAt(coord);
@@ -1028,9 +1019,8 @@ export class BuildThatShitGame {
         coord.c !== (this.activeCoord?.c ?? -1);
       if (changed) {
         this.activeCoord = coord;
-        this.hoveredCoord = coord;
         const preview = this.engine.previewPlacement(coord.r, coord.c);
-        if (preview.valid && preview.mode !== 'store' && preview.mode !== 'chest') {
+        if (preview.valid && preview.mode !== 'grant') {
           this.lastValidCoord = coord;
         }
         this.audio.playHover();
@@ -1066,7 +1056,6 @@ export class BuildThatShitGame {
     // Cancelled off-board or over invalid tile: snap faded waiting piece safely back
     const fallback = this.lastValidCoord ?? this.findDefaultWaitingCoord(null);
     this.activeCoord = fallback;
-    this.hoveredCoord = null;
     this.refreshPreviewAt(fallback);
   };
 
@@ -1076,7 +1065,6 @@ export class BuildThatShitGame {
     this.dragPointerId = null;
     const fallback = this.lastValidCoord ?? this.findDefaultWaitingCoord(null);
     this.activeCoord = fallback;
-    this.hoveredCoord = null;
     this.refreshPreviewAt(fallback);
   };
 
@@ -1084,7 +1072,6 @@ export class BuildThatShitGame {
     if (this.mode !== 'playing' || e.pointerType !== 'mouse' || this.isDragging) return;
     const fallback = this.lastValidCoord ?? this.findDefaultWaitingCoord(null);
     this.activeCoord = fallback;
-    this.hoveredCoord = null;
     this.refreshPreviewAt(fallback);
   };
 
@@ -1096,37 +1083,32 @@ export class BuildThatShitGame {
       return;
     }
 
-    if (res.action === 'store' || res.action === 'swap') {
+    if (res.action === 'crane_pick' || res.action === 'crane_cancel') {
       this.audio.playStore();
-      this.syncHeldMesh();
+      this.syncBoardMeshesInstant();
       this.clearGhost();
-      const sp = this.coordToWorld(STOREHOUSE.r, STOREHOUSE.c);
-      this.spawnBurst(sp.x, 0.45, sp.z, this.city.isNight ? 0x38bdf8 : 0xfbbf24, 10);
-      if (this.heldMesh) {
-        this.popAnims.push({ mesh: this.heldMesh, age: 0, duration: 0.22, fromY: 0.65 });
-      }
+      const wp = this.coordToWorld(r, c);
+      this.spawnBurst(wp.x, 0.45, wp.z, 0x38bdf8, 10);
       this.emitState();
-      this.resetWaitingGhost(this.lastValidCoord);
+      this.resetWaitingGhost({ r, c });
       return;
     }
 
-    if (res.action === 'chest' && res.chestCollected && res.at) {
-      const isBig = res.chestCollected.kind === 'big_chest';
+    if (res.action === 'grant' && res.grantCollected && res.at) {
+      const isBig = res.grantCollected.isSuper;
       this.audio.playChest(isBig);
       const wp = this.coordToWorld(res.at.r, res.at.c);
       this.spawnBurst(wp.x, 0.7, wp.z, 0xfacc15, isBig ? 26 : 16);
       this.spawnFloatingLabel(
         wp,
-        `+${res.chestCollected.points.toLocaleString()}`,
-        isBig ? 'super' : 'normal'
+        `+${res.grantCollected.points.toLocaleString()}`,
+        'super'
       );
-      if (isBig) {
-        this.callbacks.onCallout(
-          this.city.tiles.big_chest.name.toUpperCase(),
-          `+${res.chestCollected.points.toLocaleString()} PTS!`,
-          'super'
-        );
-      }
+      this.callbacks.onCallout(
+        'CIVIC GRANT!',
+        `+${res.grantCollected.points.toLocaleString()} PTS!`,
+        'super'
+      );
       this.syncBoardDiff(prevByCoord, res);
       this.refreshCorneredRings();
       this.emitState();
@@ -1134,13 +1116,9 @@ export class BuildThatShitGame {
       return;
     }
 
-    // Play action sounds
     this.playTurnAudio(res);
-
-    // Sync board visually with juicy fly-in, pop-in, hop, and particles!
     this.syncBoardDiff(prevByCoord, res);
 
-    // Callouts & floating score popups
     if (res.at) {
       const wp = this.coordToWorld(res.at.r, res.at.c);
       if (res.pointsPenalty > 0) {
@@ -1150,28 +1128,33 @@ export class BuildThatShitGame {
       }
     }
 
-    const allMerges = [...res.merges, ...res.tombstoneMerges];
+    const allMerges = [...res.merges, ...res.landmarkMerges];
     const maxChain = allMerges.reduce((m, s) => Math.max(m, s.chainDepth), 0);
     const anySuper = allMerges.some((s) => s.isSuper);
     const highestMerge = allMerges[allMerges.length - 1];
 
-    if (res.trappedBears.length >= 2) {
+    if (res.trappedHazards.length >= 2) {
       this.cameraShake = Math.max(this.cameraShake, 0.24);
       this.callbacks.onCallout(
         this.city.quips.trap,
-        `${res.trappedBears.length}× Trapped!`,
+        `${res.trappedHazards.length}× Sealed!`,
         'trap'
       );
     } else if (maxChain >= 2) {
       this.cameraShake = Math.max(this.cameraShake, 0.22 + Math.min(0.18, maxChain * 0.05));
       this.callbacks.onCallout(
         this.city.quips.chain,
-        `Chain ×${maxChain}!`,
+        highestMerge?.bonusTag ? `Chain ×${maxChain} · ${highestMerge.bonusTag}` : `Chain ×${maxChain}!`,
         'chain'
       );
     } else if (anySuper) {
       this.cameraShake = Math.max(this.cameraShake, 0.18);
-      this.callbacks.onCallout(this.city.quips.super, '2× SUPER BUILDING!', 'super');
+      const multStr = this.layout.twist === 'hk_density' ? '2.5× SUPER!' : '2× SUPER!';
+      this.callbacks.onCallout(
+        this.city.quips.super,
+        highestMerge?.bonusTag ? `${multStr} · ${highestMerge.bonusTag}` : multStr,
+        'super'
+      );
     } else if (
       highestMerge &&
       isBuilding(highestMerge.resultKind) &&
@@ -1183,9 +1166,14 @@ export class BuildThatShitGame {
         this.city.tiles[highestMerge.resultKind].name,
         'super'
       );
+    } else if (highestMerge?.bonusTag) {
+      this.callbacks.onCallout(
+        highestMerge.bonusTag,
+        this.city.tiles[highestMerge.resultKind].name,
+        'normal'
+      );
     }
 
-    // Celebrate mid-run New Best once!
     const curScore = this.engine.getStats().score;
     if (!this.newBestCelebrated && this.runBestBaseline > 0 && curScore > this.runBestBaseline) {
       this.newBestCelebrated = true;
@@ -1204,7 +1192,6 @@ export class BuildThatShitGame {
       this.clearCorneredRings();
       this.clearGhost();
       this.previewPillEl.classList.add('hidden');
-      this.holdBadgeEl.classList.add('hidden');
       this.nudgeBadgeEl.classList.add('hidden');
       this.callbacks.onPreviewChange(null, null);
       this.callbacks.onGameOver(this.engine.getStats(), this.city);
@@ -1216,7 +1203,7 @@ export class BuildThatShitGame {
   }
 
   private playTurnAudio(res: TurnResult): void {
-    if (res.action === 'bot') {
+    if (res.action === 'crane_seal' || res.action === 'crane_demolish') {
       this.audio.playBot();
     } else if (res.merges.length === 0) {
       this.audio.playPlace(res.placedKind ? tierIndex(res.placedKind) : 0);
@@ -1226,17 +1213,17 @@ export class BuildThatShitGame {
       const last = res.merges[res.merges.length - 1];
       this.audio.playMerge(tierIndex(last.resultKind), last.chainDepth, last.isSuper);
     }
-    if (res.trappedBears.length > 0) {
-      this.audio.playTrap(res.trappedBears.length);
-    } else if (res.bearMoves.length > 0) {
-      if (res.bearMoves.some((m) => m.kind === 'ninja')) {
+    if (res.trappedHazards.length > 0) {
+      this.audio.playTrap(res.trappedHazards.length);
+    } else if (res.hazardMoves.length > 0) {
+      if (res.hazardMoves.some((m) => m.kind === 'jumper')) {
         this.audio.playNinjaWarp();
       } else {
         this.audio.playBearMove();
       }
     }
-    if (res.tombstoneMerges.length > 0) {
-      const last = res.tombstoneMerges[res.tombstoneMerges.length - 1];
+    if (res.landmarkMerges.length > 0) {
+      const last = res.landmarkMerges[res.landmarkMerges.length - 1];
       window.setTimeout(() => {
         this.audio.playMerge(tierIndex(last.resultKind), last.chainDepth, last.isSuper);
       }, 160);
@@ -1249,23 +1236,21 @@ export class BuildThatShitGame {
   ): void {
     const board = this.engine.getBoard();
     const newById = new Map<number, { r: number; c: number; kind: TileKind; isSuper: boolean }>();
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        const cell = board[r][c];
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        const cell = board[r]?.[c];
         if (cell) newById.set(cell.id, { r, c, kind: cell.kind, isSuper: cell.isSuper });
       }
     }
 
-    // Track merge targets so consumed meshes fly into their destination!
     const flyTargets = new Map<string, Coord>();
-    for (const m of [...res.merges, ...res.tombstoneMerges]) {
+    for (const m of [...res.merges, ...res.landmarkMerges]) {
       for (const fc of m.fromCoords) {
         flyTargets.set(coordKey(fc.r, fc.c), m.to);
       }
     }
 
-    // Build lookup of trapped bear coords for particle puffs
-    for (const tb of res.trappedBears) {
+    for (const tb of res.trappedHazards) {
       const wp = this.coordToWorld(tb.at.r, tb.at.c);
       this.spawnBurst(wp.x, 0.55, wp.z, 0xfb7185, 14);
     }
@@ -1276,7 +1261,6 @@ export class BuildThatShitGame {
       oldMeshById.set(entry.id, { group: entry.group, r: Number(rs), c: Number(cs), kind: entry.kind });
     }
 
-    // Animate removed meshes (either flying into merge target or popping away)
     for (const [id, old] of oldMeshById.entries()) {
       if (newById.has(id)) continue;
       const key = coordKey(old.r, old.c);
@@ -1291,7 +1275,7 @@ export class BuildThatShitGame {
         });
       } else {
         this.tilesGroup.remove(old.group);
-        if (res.action === 'bot' && res.at && res.at.r === old.r && res.at.c === old.c) {
+        if ((res.action === 'crane_seal' || res.action === 'crane_demolish') && res.at && res.at.r === old.r && res.at.c === old.c) {
           const wp = this.coordToWorld(old.r, old.c);
           this.spawnBurst(wp.x, 0.55, wp.z, 0xf43f5e, 14);
         }
@@ -1299,15 +1283,13 @@ export class BuildThatShitGame {
       this.tileMeshes.delete(id);
     }
 
-    // Reconcile surviving & newly created meshes
     const nextByCoord = new Map<string, { id: number; group: THREE.Group; kind: TileKind; isSuper: boolean }>();
-    const moveMap = new Map(res.bearMoves.map((m) => [m.id, m]));
+    const moveMap = new Map(res.hazardMoves.map((m) => [m.id, m]));
 
     for (const [id, info] of newById.entries()) {
       const pos = this.coordToWorld(info.r, info.c);
       const existing = oldMeshById.get(id);
       if (existing) {
-        // Surviving mesh: hop/warp if bear moved
         const bm = moveMap.get(id);
         if (bm) {
           this.hopAnims.push({
@@ -1315,8 +1297,8 @@ export class BuildThatShitGame {
             from: this.coordToWorld(bm.from.r, bm.from.c),
             to: pos.clone(),
             age: 0,
-            duration: bm.kind === 'ninja' ? 0.24 : 0.2,
-            isNinja: bm.kind === 'ninja'
+            duration: bm.kind === 'jumper' ? 0.24 : 0.2,
+            isNinja: bm.kind === 'jumper'
           });
         } else {
           existing.group.position.copy(pos);
@@ -1328,7 +1310,6 @@ export class BuildThatShitGame {
           isSuper: info.isSuper
         });
       } else {
-        // Newly created tile mesh!
         const mesh = createTileMesh(this.city.id, info.kind, info.isSuper);
         mesh.position.set(pos.x, 0.65, pos.z);
         this.tilesGroup.add(mesh);
@@ -1341,7 +1322,7 @@ export class BuildThatShitGame {
         });
         const isMergedTarget =
           res.merges.some((m) => m.to.r === info.r && m.to.c === info.c) ||
-          res.tombstoneMerges.some((m) => m.to.r === info.r && m.to.c === info.c);
+          res.landmarkMerges.some((m) => m.to.r === info.r && m.to.c === info.c);
         this.popAnims.push({
           mesh,
           age: 0,
@@ -1447,8 +1428,8 @@ export class BuildThatShitGame {
     const aspect = w / h;
     const vFov = (CAMERA_FOV * Math.PI) / 180;
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-    const padHalfW = 5.55;
-    const padHalfH = aspect > 1.15 ? 7.2 : 6.6;
+    const padHalfW = (this.layout.cols * TILE_PITCH) / 2 + 0.6;
+    const padHalfH = (this.layout.rows * TILE_PITCH) / 2 + (aspect > 1.15 ? 2.25 : 1.65);
     this.cameraDistance = Math.max(
       padHalfW / Math.tan(hFov / 2),
       padHalfH / Math.tan(vFov / 2)
@@ -1519,9 +1500,10 @@ export class BuildThatShitGame {
       const lerpAlpha = Math.min(1, dt * 28);
       this.ghostGroup.position.x += (this.ghostTargetPos.x - this.ghostGroup.position.x) * lerpAlpha;
       this.ghostGroup.position.z += (this.ghostTargetPos.z - this.ghostGroup.position.z) * lerpAlpha;
+      const isElevated = this.engine.getCraneCarry() !== null || this.engine.getCurrentPiece() === 'crane';
       const targetY = this.isDragging
-        ? (this.ghostPieceKind === 'bot' ? 0.7 : 0.44) + Math.sin(this.simTime * 5.0) * 0.05
-        : (this.ghostPieceKind === 'bot' ? 0.3 : 0.08) + Math.sin(this.simTime * 3.2) * 0.05;
+        ? (isElevated ? 0.7 : 0.44) + Math.sin(this.simTime * 5.0) * 0.05
+        : (isElevated ? 0.38 : 0.08) + Math.sin(this.simTime * 3.2) * 0.05;
       this.ghostGroup.position.y += (targetY - this.ghostGroup.position.y) * Math.min(1, dt * 20);
       const targetScale = this.isDragging ? 1.08 : 1.0;
       const curScale = this.ghostGroup.scale.x + (targetScale - this.ghostGroup.scale.x) * Math.min(1, dt * 20);
@@ -1568,9 +1550,9 @@ export class BuildThatShitGame {
       p.age += dt;
       const t = Math.min(1, p.age / p.duration);
       const easeOutBack = 1 + 2.1 * Math.pow(t - 1, 3) + 1.1 * Math.pow(t - 1, 2);
-      const yTarget = p.mesh === this.heldMesh ? 0.14 : 0;
+      const yTarget = 0;
       p.mesh.position.y = p.fromY + (yTarget - p.fromY) * Math.min(1, t * 1.3);
-      const baseScale = p.mesh === this.heldMesh ? 0.78 : 1.0;
+      const baseScale = 1.0;
       p.mesh.scale.setScalar(baseScale * Math.max(0.2, easeOutBack));
       if (t >= 1) {
         p.mesh.position.y = yTarget;
@@ -1667,17 +1649,8 @@ export class BuildThatShitGame {
       }
     }
 
-    // World-projected HOLD badge on empty Storehouse + Floating Merge/Trap Pill + First-Run Nudge
+    // World-projected Floating Merge/Seal/Crane/Grant Pill + First-Run Nudge
     if (this.mode === 'playing') {
-      if (this.engine.getHeldPiece() === null) {
-        const sp = this.coordToWorld(STOREHOUSE.r, STOREHOUSE.c);
-        this.tmpVec.set(sp.x, 0.35, sp.z).project(this.camera);
-        this.holdBadgeEl.style.transform = `translate(${(this.tmpVec.x * 0.5 + 0.5) * cw}px, ${(-this.tmpVec.y * 0.5 + 0.5) * ch}px) translate(-50%, -50%)`;
-        this.holdBadgeEl.classList.remove('hidden');
-      } else {
-        this.holdBadgeEl.classList.add('hidden');
-      }
-
       const p = this.currentPreview;
       if (this.activeCoord && p && p.valid && this.shouldShowBoardPill(p)) {
         const wp = this.coordToWorld(this.activeCoord.r, this.activeCoord.c);
@@ -1685,7 +1658,7 @@ export class BuildThatShitGame {
         const px = (this.tmpVec.x * 0.5 + 0.5) * cw;
         const py = (-this.tmpVec.y * 0.5 + 0.5) * ch;
         this.previewPillEl.textContent = this.formatBoardPillText(p);
-        this.previewPillEl.className = `board-preview-pill${p.trapsBears.length > 0 ? ' is-trap' : p.isSuper || p.chainCount > 1 ? ' is-super' : ''}`;
+        this.previewPillEl.className = `board-preview-pill${p.trapsHazards.length > 0 ? ' is-trap' : p.isSuper || p.chainCount > 1 ? ' is-super' : ''}`;
         this.previewPillEl.style.transform = `translate(${px}px, ${py}px) translate(-50%, -100%)`;
         this.nudgeBadgeEl.classList.add('hidden');
       } else {
@@ -1701,13 +1674,7 @@ export class BuildThatShitGame {
       }
     } else {
       this.previewPillEl.classList.add('hidden');
-      this.holdBadgeEl.classList.add('hidden');
       this.nudgeBadgeEl.classList.add('hidden');
-    }
-
-    // Keep storehouse highlight subtly pulsing during gameplay if hovered
-    if (this.mode === 'playing' && this.hoveredCoord && this.currentPreview?.mode === 'store') {
-      this.highlightBaseMats.store.opacity = 0.38 + Math.sin(this.simTime * 6) * 0.12;
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1716,27 +1683,38 @@ export class BuildThatShitGame {
   private shouldShowBoardPill(p: PreviewInfo): boolean {
     return (
       p.mergeCoords.length >= 3 ||
-      p.trapsBears.length > 0 ||
-      p.mode === 'chest' ||
-      (p.mode === 'crystal' && p.resultingKind === 'rock')
+      p.trapsHazards.length > 0 ||
+      p.mode === 'grant' ||
+      p.mode === 'blueprint' ||
+      p.mode === 'crane_pick' ||
+      p.mode === 'crane_drop' ||
+      p.mode === 'crane_cancel' ||
+      p.mode === 'crane_seal'
     );
   }
 
   private formatBoardPillText(p: PreviewInfo): string {
-    if (p.mode === 'chest') {
-      return `🎁 ${p.label.match(/\+[\d,]+/)?.[0] ?? '+pts'}`;
+    if (p.mode === 'grant') {
+      return `🏛 ${p.label.match(/\+[\d,]+/)?.[0] ?? '+20k'}`;
     }
-    if (p.trapsBears.length > 0 && p.mergeCoords.length < 3) {
-      return `🗿 TRAP ×${p.trapsBears.length}!`;
+    if (p.mode === 'crane_cancel') {
+      return '↩ Keep Crane';
     }
-    if (p.mode === 'crystal' && p.resultingKind === 'rock') {
-      return `🪨 → ${this.city.tiles.rock.shortName}`;
+    if (p.mode === 'crane_pick') {
+      return '🏗 Lift & Move';
+    }
+    if (p.mode === 'crane_drop' && p.mergeCoords.length < 3 && p.trapsHazards.length === 0) {
+      return '📦 Drop Here';
+    }
+    if (p.trapsHazards.length > 0 && p.mergeCoords.length < 3) {
+      return `⛩ SEAL ×${p.trapsHazards.length}!`;
     }
     if (p.resultingKind) {
       const m = this.city.tiles[p.resultingKind];
-      if (p.chainCount > 1) return `🔥 ×${p.chainCount} → ${m.shortName}`;
-      if (p.isSuper) return `⭐ SUPER ${m.shortName}`;
-      return `${m.icon} → ${m.shortName}`;
+      const tag = p.bonusTag ? ` · ${p.bonusTag}` : '';
+      if (p.chainCount > 1) return `🔥 ×${p.chainCount} → ${m.shortName}${tag}`;
+      if (p.isSuper) return `⭐ SUPER ${m.shortName}${tag}`;
+      return `${m.icon} → ${m.shortName}${tag}`;
     }
     return p.label;
   }

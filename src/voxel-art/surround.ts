@@ -714,8 +714,8 @@ function buildHongKongSurround(root: THREE.Group, half: number): SurroundUpdater
   }
 
   // Subtle distant Tsing Ma-style suspension bridge silhouette spanning the far north-east harbor corner
-  const brX = 18.8;
-  const brZ = -18.2;
+  const brX = 19.6;
+  const brZ = -19.0;
   const brGroup = new THREE.Group();
   brGroup.position.set(brX, baseY + 0.1, brZ);
   brGroup.rotation.y = Math.PI / 4;
@@ -1091,11 +1091,12 @@ function buildNycSurround(root: THREE.Group, half: number): SurroundUpdater {
 
 export function createCitySurround(
   city: CityConfig,
-  gridSize: number,
+  rows: number,
+  cols: number,
   tilePitch: number
 ): { group: THREE.Group; update: SurroundUpdater } {
   const group = new THREE.Group();
-  const half = (gridSize * tilePitch) / 2;
+  const half = (Math.max(rows, cols) * tilePitch) / 2;
 
   let update: SurroundUpdater;
   if (city.id === 'kyoto') {

@@ -3,13 +3,14 @@ import type { TileKind } from '../types';
 import {
   addBox,
   addHazardRing,
+  addLandmarkAura,
   addOverhangSign,
   addRecessedWindows,
   addStripedAwning
 } from './primitives';
 import { buildSharedTile } from './shared';
 
-export function buildTokyoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot'): number {
+export function buildTokyoTile(g: THREE.Group, kind: TileKind | 'blueprint' | 'crane'): number {
   switch (kind) {
     case 'b1': {
       // Glowing Shinjuku Neon Bollard + traffic cone & crosswalk plate
@@ -238,7 +239,7 @@ export function buildTokyoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       g.userData.orbitProp = orbit;
       return 3.55;
     }
-    case 'bear': {
+    case 'roamer': {
       // Mecha Kaiju — 5 oversized glowing cyan dorsal spikes down spine + tilted-up jaw + spiked tail!
       addHazardRing(g, 0x14b8a6, false);
       const body = new THREE.Group();
@@ -275,7 +276,7 @@ export function buildTokyoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       g.userData.tailPivot = tail;
       return 1.44;
     }
-    case 'ninja': {
+    case 'jumper': {
       // Cyber Shinobi — wide neon-pink-trimmed conical hat + glowing cyan visor + crossed katanas!
       addHazardRing(g, 0xf43f5e, true);
       const body = new THREE.Group();
@@ -319,17 +320,9 @@ export function buildTokyoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       g.userData.tailPivot = tail;
       return 1.38;
     }
-    case 'tombstone': {
-      // Glowing Gacha Capsule in dispenser base
-      addBox(g, 0.68, 0.1, 0.68, 0, 0.05, 0, 0x1e293b);
-      addBox(g, 0.58, 0.26, 0.58, 0, 0.24, 0, 0xe2e8f0);
-      addBox(g, 0.64, 0.07, 0.64, 0, 0.38, 0, 0x0f172a);
-      addBox(g, 0.58, 0.26, 0.58, 0, 0.52, 0, 0xf43f5e, { emissive: 0xf43f5e, emissiveIntensity: 0.55 });
-      addBox(g, 0.34, 0.08, 0.34, 0, 0.68, 0, 0xfda4af, { castShadow: false });
-      return 0.74;
-    }
-    case 'shrine1': {
-      // Glowing Holo-Kiosk terminal
+    case 'landmark': {
+      // Glowing Holo-Kiosk terminal (+25% neighbor aura)
+      addLandmarkAura(g, 0x38bdf8, false);
       addBox(g, 0.92, 0.14, 0.88, 0, 0.07, 0, 0x1e293b);
       addBox(g, 0.62, 0.88, 0.48, 0, 0.58, 0, 0x334155);
       addBox(g, 0.5, 0.54, 0.08, 0, 0.64, 0.27, 0x38bdf8, { emissive: 0x38bdf8, emissiveIntensity: 1.15 });
@@ -337,8 +330,9 @@ export function buildTokyoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       addBox(g, 0.1, 0.32, 0.1, 0.2, 1.3, 0, 0x38bdf8, { emissive: 0x38bdf8, emissiveIntensity: 1.1 });
       return 1.48;
     }
-    case 'shrine2': {
-      // Akiba Mega-Relay Dish Tower
+    case 'grand_landmark': {
+      // Akiba Mega-Relay Dish Tower (+50% aura / Grant!)
+      addLandmarkAura(g, 0xa855f7, true);
       addBox(g, 1.18, 0.16, 1.18, 0, 0.08, 0, 0x1e293b);
       addBox(g, 0.84, 0.92, 0.84, 0, 0.62, 0, 0x312e81);
       addBox(g, 1.02, 0.18, 1.02, 0, 1.16, 0, 0xa855f7, { emissive: 0xa855f7, emissiveIntensity: 1.05 });

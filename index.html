@@ -56,7 +56,7 @@
       <!-- Floating return button when admiring finished town on Game Over -->
       <button id="btn-back-summary" class="back-summary-btn hidden">← BACK TO SUMMARY</button>
 
-      <!-- Bottom Gameplay Dock: Active Piece · Storehouse · Live Preview -->
+      <!-- Bottom Gameplay Dock: Active Piece · Hold Slot · Live Preview -->
       <footer id="play-dock" class="hidden">
         <div class="dock-cards">
           <div class="dock-card current-card" id="current-piece-card">
@@ -71,16 +71,16 @@
             </div>
           </div>
 
-          <button id="btn-storehouse" class="dock-card store-card" title="Storehouse Hold / Swap (H / Space)">
+          <button id="btn-storehouse" class="dock-card store-card" title="Hold / Swap Piece (H / Space)">
             <div class="dock-label">
-              STOREHOUSE <span class="kbd-mini">H</span>
+              HOLD SLOT <span class="kbd-mini">H</span>
             </div>
             <div class="piece-row">
               <span id="held-swatch" class="piece-swatch empty"></span>
               <span id="held-icon" class="piece-icon">📦</span>
               <div class="piece-text">
                 <strong id="held-name">Hold Piece</strong>
-                <span id="held-role" class="piece-role">Free swap · Enemies stay</span>
+                <span id="held-role" class="piece-role">Free swap · Hazards stay</span>
               </div>
             </div>
           </button>
@@ -187,7 +187,7 @@
               <strong id="go-turns">0</strong>
             </div>
             <div class="stat-box">
-              <span class="label">TRAPPED / BEST CHAIN</span>
+              <span class="label">SEALED / BEST CHAIN</span>
               <strong id="go-extra">0 / ×1</strong>
             </div>
           </div>

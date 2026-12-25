@@ -1,45 +1,103 @@
 import type {
-  BearMove,
   BoardCell,
+  BoardFeatureKind,
   BuildingKind,
+  CityBoardLayout,
   CityId,
   Coord,
+  CraneCarry,
   EngineSnapshot,
+  HazardMove,
   MergeStep,
   PieceKind,
   PreviewInfo,
   RunStats,
   SerializedEngineState,
   TileKind,
-  TrappedBear,
+  TrappedHazard,
   TurnResult
 } from './types';
 
-export const GRID_SIZE = 6;
-export const STOREHOUSE: Coord = { r: 0, c: 0 };
 export const MAX_MULLIGANS = 3;
-export const MAX_BEAR_STREAK = 2;
-export const MAX_ACTIVE_NINJAS = 2;
+export const MAX_HAZARD_STREAK = 2;
+export const MAX_ACTIVE_JUMPERS = 2;
 export const UTILITY_DROUGHT_TURNS = 26;
 
-const PIECE_ORDER: PieceKind[] = ['b1', 'b2', 'b3', 'b4', 'bear', 'ninja', 'crystal', 'bot'];
+export const CITY_LAYOUTS: Record<CityId, CityBoardLayout> = {
+  kyoto: {
+    cityId: 'kyoto',
+    rows: 6,
+    cols: 6,
+    twist: 'zen_pond',
+    twistTitle: 'Zen Koi Pond',
+    twistDesc: 'Merges beside the pond earn +35% points',
+    features: [
+      { r: 2, c: 0, kind: 'water' },
+      { r: 3, c: 0, kind: 'water' }
+    ]
+  },
+  hongkong: {
+    cityId: 'hongkong',
+    rows: 7,
+    cols: 6,
+    twist: 'hk_density',
+    twistTitle: 'Vertical Density',
+    twistDesc: 'Super merges pay 2.5× · 3× Tier 8 → 9 with a Super',
+    features: [
+      { r: 0, c: 5, kind: 'harbor' },
+      { r: 1, c: 5, kind: 'harbor' },
+      { r: 6, c: 0, kind: 'harbor' }
+    ]
+  },
+  tokyo: {
+    cityId: 'tokyo',
+    rows: 7,
+    cols: 6,
+    twist: 'tokyo_overclock',
+    twistDesc: 'Chains scale +100%/step · Crossing merges +40%',
+    twistTitle: 'Neon Overclock',
+    features: [{ r: 3, c: 2, kind: 'crossing' }]
+  },
+  nyc: {
+    cityId: 'nyc',
+    rows: 7,
+    cols: 7,
+    twist: 'nyc_avenue',
+    twistTitle: 'Midtown Grid',
+    twistDesc: 'Straight 3+ lines +35% · Park-side merges +25%',
+    features: [
+      { r: 1, c: 2, kind: 'park' },
+      { r: 1, c: 3, kind: 'park' },
+      { r: 1, c: 4, kind: 'park' }
+    ]
+  }
+};
+
+export function getCityLayout(cityId: CityId): CityBoardLayout {
+  return CITY_LAYOUTS[cityId];
+}
+
+const DAILY_CITIES: CityId[] = ['kyoto', 'tokyo', 'hongkong', 'nyc'];
+const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+const PIECE_ORDER: PieceKind[] = ['b1', 'b2', 'b3', 'b4', 'roamer', 'jumper', 'blueprint', 'crane'];
 
 const WEIGHT_ANCHORS: Array<{ turn: number; weights: Record<PieceKind, number> }> = [
   {
     turn: 0,
-    weights: { b1: 65.5, b2: 17.5, b3: 4.0, b4: 1.0, bear: 6.5, ninja: 0.0, crystal: 2.5, bot: 3.0 }
+    weights: { b1: 65.5, b2: 17.5, b3: 4.0, b4: 1.0, roamer: 6.5, jumper: 0.0, blueprint: 2.5, crane: 3.0 }
   },
   {
     turn: 25,
-    weights: { b1: 60.5, b2: 17.5, b3: 4.5, b4: 1.5, bear: 9.5, ninja: 0.0, crystal: 3.0, bot: 3.5 }
+    weights: { b1: 60.5, b2: 17.5, b3: 4.5, b4: 1.5, roamer: 9.5, jumper: 0.0, blueprint: 3.0, crane: 3.5 }
   },
   {
     turn: 120,
-    weights: { b1: 53.5, b2: 17.5, b3: 5.5, b4: 2.0, bear: 12.5, ninja: 2.0, crystal: 3.0, bot: 4.0 }
+    weights: { b1: 53.5, b2: 17.5, b3: 5.5, b4: 2.0, roamer: 12.5, jumper: 2.0, blueprint: 3.0, crane: 4.0 }
   },
   {
     turn: 240,
-    weights: { b1: 50.6, b2: 17.5, b3: 6.0, b4: 2.5, bear: 13.5, ninja: 2.5, crystal: 3.2, bot: 4.2 }
+    weights: { b1: 50.6, b2: 17.5, b3: 6.0, b4: 2.5, roamer: 13.5, jumper: 2.5, blueprint: 3.2, crane: 4.2 }
   }
 ];
 
@@ -65,9 +123,6 @@ export function getPieceWeightsForTurn(turn: number): Record<PieceKind, number> 
   }
   return { ...last.weights };
 }
-
-const DAILY_CITIES: CityId[] = ['kyoto', 'tokyo', 'hongkong', 'nyc'];
-const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 export function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -119,15 +174,10 @@ export const NEXT_TIER: Partial<Record<TileKind, TileKind>> = {
   b6: 'b7',
   b7: 'b8',
   b8: 'b9',
-  tombstone: 'shrine1',
-  shrine1: 'shrine2',
-  shrine2: 'chest',
-  rock: 'mountain',
-  mountain: 'chest',
-  chest: 'big_chest'
+  landmark: 'grand_landmark'
 };
 
-export const CRYSTAL_PRIORITY: TileKind[] = [
+export const BLUEPRINT_PRIORITY: TileKind[] = [
   'b8',
   'b7',
   'b6',
@@ -136,20 +186,14 @@ export const CRYSTAL_PRIORITY: TileKind[] = [
   'b3',
   'b2',
   'b1',
-  'chest',
-  'shrine2',
-  'shrine1',
-  'tombstone',
-  'mountain',
-  'rock'
+  'landmark'
 ];
 
 export const PLACEMENT_POINTS: Partial<Record<TileKind, number>> = {
   b1: 5,
   b2: 20,
   b3: 100,
-  b4: 500,
-  rock: 10
+  b4: 500
 };
 
 export const MERGE_POINTS: Partial<Record<TileKind, number>> = {
@@ -161,14 +205,10 @@ export const MERGE_POINTS: Partial<Record<TileKind, number>> = {
   b7: 20000,
   b8: 75000,
   b9: 300000,
-  shrine1: 1000,
-  shrine2: 5000,
-  mountain: 1000,
-  chest: 5000,
-  big_chest: 50000
+  grand_landmark: 15000
 };
 
-export const BOT_PENALTY: Partial<Record<TileKind, number>> = {
+export const DEMOLISH_PENALTY: Partial<Record<TileKind, number>> = {
   b1: 10,
   b2: 30,
   b3: 100,
@@ -178,20 +218,22 @@ export const BOT_PENALTY: Partial<Record<TileKind, number>> = {
   b7: 5000,
   b8: 15000,
   b9: 50000,
-  tombstone: 100,
-  shrine1: 400,
-  shrine2: 1200,
-  rock: 50
+  landmark: 400
 };
 
-export const ENDGAME_BONUS: Partial<Record<BuildingKind, number>> = {
+export const ENDGAME_BONUS: Partial<Record<TileKind, number>> = {
   b4: 250,
   b5: 1000,
   b6: 3500,
   b7: 12000,
   b8: 40000,
-  b9: 150000
+  b9: 150000,
+  landmark: 1500,
+  grand_landmark: 8000
 };
+
+export const CIVIC_GRANT_POINTS = 20000;
+export const CRANE_SEAL_POINTS = 750;
 
 const ORTHO_DIRS: Coord[] = [
   { r: -1, c: 0 },
@@ -200,20 +242,30 @@ const ORTHO_DIRS: Coord[] = [
   { r: 0, c: 1 }
 ];
 
-export function isStorehouse(r: number, c: number): boolean {
-  return r === STOREHOUSE.r && c === STOREHOUSE.c;
-}
-
-export function isPlayable(r: number, c: number): boolean {
-  return r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE && !isStorehouse(r, c);
-}
-
 export function isBuilding(kind: TileKind): kind is BuildingKind {
   return (BUILDING_ORDER as string[]).includes(kind);
 }
 
+export function canBlueprintUpgradeDirect(kind: TileKind): boolean {
+  if (!isBuilding(kind)) return false;
+  const idx = BUILDING_ORDER.indexOf(kind);
+  return idx >= 0 && idx <= 6; // b1..b7 -> b2..b8
+}
+
 export function mergeRequirement(kind: TileKind): number {
   return kind === 'b8' ? 4 : 3;
+}
+
+export function isFeatureAt(layout: CityBoardLayout, r: number, c: number): BoardFeatureKind | null {
+  for (const f of layout.features) {
+    if (f.r === r && f.c === c) return f.kind;
+  }
+  return null;
+}
+
+export function isPlayableInLayout(layout: CityBoardLayout, r: number, c: number): boolean {
+  if (r < 0 || r >= layout.rows || c < 0 || c >= layout.cols) return false;
+  return isFeatureAt(layout, r, c) === null;
 }
 
 function buildingRank(kind: BuildingKind): number {
@@ -228,9 +280,9 @@ function cloneBoard(board: BoardCell[][]): BoardCell[][] {
   return board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
 }
 
-function createEmptyBoard(): BoardCell[][] {
-  return Array.from({ length: GRID_SIZE }, () =>
-    Array.from({ length: GRID_SIZE }, () => null as BoardCell)
+function createEmptyBoard(rows: number, cols: number): BoardCell[][] {
+  return Array.from({ length: rows }, () =>
+    Array.from({ length: cols }, () => null as BoardCell)
   );
 }
 
@@ -241,34 +293,39 @@ function createInitialStats(): RunStats {
     highestBuilding: 'b1',
     bestChain: 1,
     supersBuilt: 0,
-    bearsTrapped: 0,
-    chestsOpened: 0,
+    hazardsSealed: 0,
+    grantsClaimed: 0,
     endGameBonus: 0,
     mulligansLeft: MAX_MULLIGANS
   };
 }
 
-export class TripleTownEngine {
-  private board: BoardCell[][] = createEmptyBoard();
+export class CityPuzzleEngine {
+  private cityId: CityId = 'kyoto';
+  private layout: CityBoardLayout = CITY_LAYOUTS.kyoto;
+  private board: BoardCell[][] = createEmptyBoard(6, 6);
   private currentPiece: PieceKind = 'b1';
   private heldPiece: PieceKind | null = null;
+  private craneCarry: CraneCarry | null = null;
   private stats: RunStats = createInitialStats();
   private gameOver = false;
   private nextId = 1;
-  private bearStreak = 0;
+  private hazardStreak = 0;
   private turnsSinceUtility = 0;
   private rng: () => number;
   private rngState: number | null = null;
   private lastUndoState: SerializedEngineState | null = null;
 
-  constructor(rng: (() => number) | number = Math.random) {
+  constructor(rng: (() => number) | number = Math.random, cityId: CityId = 'kyoto') {
+    this.cityId = cityId;
+    this.layout = CITY_LAYOUTS[cityId];
     if (typeof rng === 'number') {
       this.rngState = rng >>> 0;
       this.rng = () => this.nextSeededFloat();
     } else {
       this.rng = rng;
     }
-    this.reset(true);
+    this.reset(true, undefined, cityId);
   }
 
   private nextSeededFloat(): number {
@@ -276,17 +333,38 @@ export class TripleTownEngine {
     return this.rngState / 0x100000000;
   }
 
-  public reset(seedBoard = true, seed?: number): void {
+  public getCityId(): CityId {
+    return this.cityId;
+  }
+
+  public getLayout(): CityBoardLayout {
+    return this.layout;
+  }
+
+  public isPlayable(r: number, c: number): boolean {
+    return isPlayableInLayout(this.layout, r, c);
+  }
+
+  public getFeatureAt(r: number, c: number): BoardFeatureKind | null {
+    return isFeatureAt(this.layout, r, c);
+  }
+
+  public reset(seedBoard = true, seed?: number, cityId?: CityId): void {
+    if (cityId) {
+      this.cityId = cityId;
+      this.layout = CITY_LAYOUTS[cityId];
+    }
     if (typeof seed === 'number') {
       this.rngState = seed >>> 0;
       this.rng = () => this.nextSeededFloat();
     }
-    this.board = createEmptyBoard();
+    this.board = createEmptyBoard(this.layout.rows, this.layout.cols);
     this.heldPiece = null;
+    this.craneCarry = null;
     this.stats = createInitialStats();
     this.gameOver = false;
     this.nextId = 1;
-    this.bearStreak = 0;
+    this.hazardStreak = 0;
     this.turnsSinceUtility = 0;
     this.lastUndoState = null;
 
@@ -306,13 +384,21 @@ export class TripleTownEngine {
 
   public serialize(): SerializedEngineState {
     return {
-      version: 1,
+      version: 2,
+      cityId: this.cityId,
       board: cloneBoard(this.board),
       currentPiece: this.currentPiece,
       heldPiece: this.heldPiece,
+      craneCarry: this.craneCarry
+        ? {
+            kind: this.craneCarry.kind,
+            isSuper: this.craneCarry.isSuper,
+            from: { ...this.craneCarry.from }
+          }
+        : null,
       stats: { ...this.stats },
       nextId: this.nextId,
-      bearStreak: this.bearStreak,
+      hazardStreak: this.hazardStreak,
       turnsSinceUtility: this.turnsSinceUtility,
       gameOver: this.gameOver,
       rngState: this.rngState
@@ -320,15 +406,24 @@ export class TripleTownEngine {
   }
 
   public hydrate(state: SerializedEngineState): void {
+    this.cityId = state.cityId;
+    this.layout = CITY_LAYOUTS[state.cityId];
     this.board = cloneBoard(state.board);
     this.currentPiece = state.currentPiece;
     this.heldPiece = state.heldPiece;
+    this.craneCarry = state.craneCarry
+      ? {
+          kind: state.craneCarry.kind,
+          isSuper: state.craneCarry.isSuper,
+          from: { ...state.craneCarry.from }
+        }
+      : null;
     this.stats = {
       ...createInitialStats(),
       ...state.stats
     };
     this.nextId = state.nextId;
-    this.bearStreak = state.bearStreak;
+    this.hazardStreak = state.hazardStreak;
     this.turnsSinceUtility = state.turnsSinceUtility;
     this.gameOver = state.gameOver;
     if (typeof state.rngState === 'number') {
@@ -350,12 +445,21 @@ export class TripleTownEngine {
     if (!this.canUndo() || !this.lastUndoState) return false;
     const nextMulligans = Math.max(0, this.stats.mulligansLeft - 1);
     const snap = this.lastUndoState;
+    this.cityId = snap.cityId;
+    this.layout = CITY_LAYOUTS[snap.cityId];
     this.board = cloneBoard(snap.board);
     this.currentPiece = snap.currentPiece;
     this.heldPiece = snap.heldPiece;
+    this.craneCarry = snap.craneCarry
+      ? {
+          kind: snap.craneCarry.kind,
+          isSuper: snap.craneCarry.isSuper,
+          from: { ...snap.craneCarry.from }
+        }
+      : null;
     this.stats = { ...snap.stats, mulligansLeft: nextMulligans };
     this.nextId = snap.nextId;
-    this.bearStreak = snap.bearStreak;
+    this.hazardStreak = snap.hazardStreak;
     this.turnsSinceUtility = snap.turnsSinceUtility;
     this.gameOver = snap.gameOver;
     if (typeof snap.rngState === 'number') {
@@ -366,24 +470,24 @@ export class TripleTownEngine {
     return true;
   }
 
-  public getCorneredBears(): Coord[] {
+  public getCorneredHazards(): Coord[] {
     const cornered: Coord[] = [];
     const visited = new Set<string>();
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         const key = coordKey(r, c);
         if (visited.has(key)) continue;
         const cell = this.board[r][c];
-        if (!cell || cell.kind !== 'bear') continue;
-        const comp = this.findConnectedGroup(r, c, 'bear');
+        if (!cell || cell.kind !== 'roamer') continue;
+        const comp = this.findConnectedGroup(r, c, 'roamer');
         for (const p of comp) visited.add(coordKey(p.r, p.c));
         const exits = new Set<string>();
         for (const p of comp) {
           for (const d of ORTHO_DIRS) {
             const nr = p.r + d.r;
             const nc = p.c + d.c;
-            if (isPlayable(nr, nc) && this.board[nr][nc] === null) {
+            if (this.isPlayable(nr, nc) && this.board[nr][nc] === null) {
               exits.add(coordKey(nr, nc));
             }
           }
@@ -408,6 +512,16 @@ export class TripleTownEngine {
     return this.heldPiece;
   }
 
+  public getCraneCarry(): CraneCarry | null {
+    return this.craneCarry
+      ? {
+          kind: this.craneCarry.kind,
+          isSuper: this.craneCarry.isSuper,
+          from: { ...this.craneCarry.from }
+        }
+      : null;
+  }
+
   public getStats(): RunStats {
     return { ...this.stats };
   }
@@ -418,9 +532,13 @@ export class TripleTownEngine {
 
   public getState(): EngineSnapshot {
     return {
+      cityId: this.cityId,
+      rows: this.layout.rows,
+      cols: this.layout.cols,
       board: this.getBoard(),
       currentPiece: this.currentPiece,
       heldPiece: this.heldPiece,
+      craneCarry: this.getCraneCarry(),
       stats: this.getStats(),
       gameOver: this.gameOver
     };
@@ -429,17 +547,23 @@ export class TripleTownEngine {
   public setBoardForTest(
     placements: Array<{ r: number; c: number; kind: TileKind; isSuper?: boolean }>,
     currentPiece: PieceKind,
-    heldPiece: PieceKind | null = null
+    heldPiece: PieceKind | null = null,
+    cityId?: CityId
   ): void {
-    this.board = createEmptyBoard();
+    if (cityId) {
+      this.cityId = cityId;
+      this.layout = CITY_LAYOUTS[cityId];
+    }
+    this.board = createEmptyBoard(this.layout.rows, this.layout.cols);
     this.stats = createInitialStats();
     this.gameOver = false;
-    this.bearStreak = 0;
+    this.hazardStreak = 0;
     this.turnsSinceUtility = 0;
+    this.craneCarry = null;
     this.nextId = 1;
 
     for (const p of placements) {
-      if (!isPlayable(p.r, p.c)) continue;
+      if (!this.isPlayable(p.r, p.c)) continue;
       this.board[p.r][p.c] = {
         id: this.nextId++,
         kind: p.kind,
@@ -454,9 +578,12 @@ export class TripleTownEngine {
     this.gameOver = this.checkGameOverState();
   }
 
-  public useStorehouse(): TurnResult {
+  public useHold(): TurnResult {
     if (this.gameOver) {
-      return this.invalidResult('store', 'Game is over');
+      return this.invalidResult('hold', 'Game is over');
+    }
+    if (this.craneCarry !== null) {
+      return this.invalidResult('hold', 'Place carried tile first');
     }
 
     if (this.heldPiece === null) {
@@ -464,13 +591,14 @@ export class TripleTownEngine {
       this.currentPiece = this.dealNextPiece();
       return {
         ok: true,
-        action: 'store',
+        action: 'hold',
         merges: [],
-        bearMoves: [],
-        trappedBears: [],
-        tombstoneMerges: [],
+        hazardMoves: [],
+        trappedHazards: [],
+        landmarkMerges: [],
         scoreDelta: 0,
         pointsPenalty: 0,
+        craneCarry: null,
         gameOver: false,
         endGameBonus: 0
       };
@@ -483,154 +611,278 @@ export class TripleTownEngine {
       ok: true,
       action: 'swap',
       merges: [],
-      bearMoves: [],
-      trappedBears: [],
-      tombstoneMerges: [],
+      hazardMoves: [],
+      trappedHazards: [],
+      landmarkMerges: [],
       scoreDelta: 0,
       pointsPenalty: 0,
+      craneCarry: null,
       gameOver: false,
       endGameBonus: 0
     };
   }
 
-  public openChest(r: number, c: number): TurnResult {
-    if (!isPlayable(r, c)) {
-      return this.invalidResult('chest', 'Invalid tile');
+  public claimGrant(r: number, c: number): TurnResult {
+    if (!this.isPlayable(r, c)) {
+      return this.invalidResult('grant', 'Invalid tile');
+    }
+    if (this.craneCarry !== null) {
+      return this.invalidResult('grant', 'Place carried tile first');
     }
     const cell = this.board[r][c];
-    if (!cell || (cell.kind !== 'chest' && cell.kind !== 'big_chest')) {
-      return this.invalidResult('chest', 'No chest here');
+    if (!cell || cell.kind !== 'grand_landmark') {
+      return this.invalidResult('grant', 'No Grand Landmark here');
     }
 
     this.lastUndoState = this.serialize();
-    const kind = cell.kind;
     const isSuper = cell.isSuper;
-    const basePts = kind === 'big_chest' ? 50000 : 10000;
-    const pts = basePts * (isSuper ? 2 : 1);
+    const pts = CIVIC_GRANT_POINTS * (isSuper ? 2 : 1);
 
     this.board[r][c] = null;
     this.stats.score += pts;
-    this.stats.chestsOpened += 1;
+    this.stats.grantsClaimed += 1;
     this.gameOver = this.checkGameOverState();
 
     return {
       ok: true,
-      action: 'chest',
+      action: 'grant',
       at: { r, c },
       merges: [],
-      bearMoves: [],
-      trappedBears: [],
-      tombstoneMerges: [],
+      hazardMoves: [],
+      trappedHazards: [],
+      landmarkMerges: [],
       scoreDelta: pts,
       pointsPenalty: 0,
-      chestCollected: { kind, isSuper, points: pts },
+      grantCollected: { isSuper, points: pts },
+      craneCarry: null,
       gameOver: this.gameOver,
       endGameBonus: 0
     };
   }
 
   public previewPlacement(r: number, c: number): PreviewInfo {
-    if (isStorehouse(r, c)) {
-      if (this.gameOver) {
-        return {
-          valid: false,
-          mode: 'invalid',
-          mergeCoords: [],
-          chainCount: 0,
-          trapsBears: [],
-          label: 'Game Over'
-        };
-      }
+    const feature = this.getFeatureAt(r, c);
+    if (feature) {
       return {
-        valid: true,
-        mode: 'store',
+        valid: false,
+        mode: 'invalid',
+        inspectedFeature: feature,
         mergeCoords: [],
         chainCount: 0,
-        trapsBears: [],
-        label: this.heldPiece === null ? 'Stash Piece in Storehouse' : 'Swap with Storehouse',
-        sublabel: 'Free action · Enemies stay put'
+        trapsHazards: [],
+        label: this.layout.twistTitle,
+        sublabel: this.layout.twistDesc
       };
     }
 
-    if (!isPlayable(r, c) || this.gameOver) {
+    if (!this.isPlayable(r, c) || this.gameOver) {
       return {
         valid: false,
         mode: 'invalid',
         mergeCoords: [],
         chainCount: 0,
-        trapsBears: [],
+        trapsHazards: [],
         label: this.gameOver ? 'Game Over' : 'Invalid Tile'
       };
     }
 
     const existing = this.board[r][c];
-    if (existing && (existing.kind === 'chest' || existing.kind === 'big_chest')) {
-      const pts = (existing.kind === 'big_chest' ? 50000 : 10000) * (existing.isSuper ? 2 : 1);
+
+    // Carrying a tile with the Crane
+    if (this.craneCarry !== null) {
+      if (r === this.craneCarry.from.r && c === this.craneCarry.from.c) {
+        return {
+          valid: true,
+          mode: 'crane_cancel',
+          resultingKind: this.craneCarry.kind,
+          isSuper: this.craneCarry.isSuper,
+          mergeCoords: [{ r, c }],
+          chainCount: 0,
+          trapsHazards: [],
+          label: 'Return & Keep Crane',
+          sublabel: 'Cancels move · Free action'
+        };
+      }
+      if (existing !== null) {
+        return {
+          valid: false,
+          mode: 'invalid',
+          inspectedKind: existing.kind,
+          inspectedSuper: existing.isSuper,
+          mergeCoords: [],
+          chainCount: 0,
+          trapsHazards: [],
+          label: 'Drop on an empty tile'
+        };
+      }
+      const sim = this.cloneForPreview();
+      sim.board[r][c] = { id: sim.nextId++, kind: sim.craneCarry!.kind, isSuper: sim.craneCarry!.isSuper };
+      const merges = sim.runMergeCascade(r, c, 0);
+      const trapped = sim.findTrappedHazardsPreview();
+      if (merges.length === 0) {
+        return {
+          valid: true,
+          mode: 'crane_drop',
+          resultingKind: sim.craneCarry!.kind,
+          isSuper: sim.craneCarry!.isSuper,
+          mergeCoords: [{ r, c }],
+          chainCount: 0,
+          trapsHazards: trapped.map((t) => t.at),
+          label: trapped.length > 0 ? `Move & Seal ×${trapped.length}!` : 'Drop Here to Relocate',
+          sublabel: 'Moves tile & finishes turn'
+        };
+      }
+      const last = merges[merges.length - 1];
       return {
         valid: true,
-        mode: 'chest',
+        mode: 'crane_drop',
+        resultingKind: last.resultKind,
+        isSuper: last.isSuper,
+        mergeCoords: this.collectMergeHighlightCoords(merges),
+        chainCount: merges.length,
+        trapsHazards: trapped.map((t) => t.at),
+        label: last.isSuper ? 'Move → SUPER Merge!' : merges.length > 1 ? `Move → Chain ×${merges.length}!` : 'Move & Merge!',
+        sublabel: last.bonusTag,
+        bonusTag: last.bonusTag
+      };
+    }
+
+    // Grand Landmark Civic Grant (direct claim)
+    if (existing && existing.kind === 'grand_landmark') {
+      const pts = CIVIC_GRANT_POINTS * (existing.isSuper ? 2 : 1);
+      return {
+        valid: true,
+        mode: 'grant',
         resultingKind: existing.kind,
         isSuper: existing.isSuper,
         mergeCoords: [{ r, c }],
         chainCount: 0,
-        trapsBears: [],
-        label: `Open for +${pts.toLocaleString()} pts`,
-        sublabel: 'Frees tile · Keeps current piece'
+        trapsHazards: [],
+        label: `Claim Grant +${pts.toLocaleString()}`,
+        sublabel: 'Frees tile · Keeps active piece'
       };
     }
 
     const sim = this.cloneForPreview();
-    if (sim.currentPiece === 'bot') {
+
+    // Crane preview
+    if (sim.currentPiece === 'crane') {
       if (!existing) {
         return {
           valid: false,
           mode: 'invalid',
           mergeCoords: [],
           chainCount: 0,
-          trapsBears: [],
-          label: 'Target an occupied tile'
+          trapsHazards: [],
+          label: 'Pick a tile to lift or seal'
         };
       }
-      const res = sim.executeBotWithoutBearMoves(r, c);
-      const mergeCoords = this.collectMergeHighlightCoords(res.merges);
-      const trapped = sim.findTrappedBearsPreview();
-      if (existing.kind === 'bear' || existing.kind === 'ninja') {
+      if (existing.kind === 'roamer' || existing.kind === 'jumper') {
+        const res = sim.executeCraneSealWithoutMoves(r, c);
+        const trapped = sim.findTrappedHazardsPreview();
+        const mergeCoords = this.collectMergeHighlightCoords(res.merges);
         const finalStep = res.merges[res.merges.length - 1];
         return {
           valid: true,
-          mode: 'bot',
-          resultingKind: finalStep ? finalStep.resultKind : 'tombstone',
+          mode: 'crane_seal',
+          resultingKind: finalStep ? finalStep.resultKind : 'landmark',
           isSuper: finalStep ? finalStep.isSuper : false,
           mergeCoords: mergeCoords.length > 0 ? mergeCoords : [{ r, c }],
           chainCount: res.merges.length,
-          trapsBears: trapped.map((t) => t.at),
-          label: finalStep ? `Zap → Chain ×${res.merges.length}!` : 'Zap → Monument',
-          sublabel: '+500 pts · Removes hazard'
+          trapsHazards: trapped.map((t) => t.at),
+          label: finalStep ? `Seal → Chain ×${res.merges.length}!` : 'Seal → Landmark',
+          sublabel: `+${CRANE_SEAL_POINTS} pts · Boosts neighbors`
         };
       }
-      if (existing.kind === 'mountain') {
-        const finalStep = res.merges[res.merges.length - 1];
+      const emptyCount = this.listEmptyPlayable().length;
+      if (emptyCount > 0) {
         return {
           valid: true,
-          mode: 'bot',
-          resultingKind: finalStep ? finalStep.resultKind : 'chest',
-          isSuper: finalStep ? finalStep.isSuper : false,
-          mergeCoords: mergeCoords.length > 0 ? mergeCoords : [{ r, c }],
-          chainCount: res.merges.length,
-          trapsBears: trapped.map((t) => t.at),
-          label: finalStep ? `Crack Peak → Chain ×${res.merges.length}!` : 'Crack Peak → Treasure!',
-          sublabel: '+1,500 pts'
+          mode: 'crane_pick',
+          resultingKind: existing.kind,
+          isSuper: existing.isSuper,
+          mergeCoords: [{ r, c }],
+          chainCount: 0,
+          trapsHazards: [],
+          label: 'Lift & Relocate',
+          sublabel: 'Drop on any empty tile'
         };
       }
-      const penalty = BOT_PENALTY[existing.kind] ?? 0;
+      const penalty = DEMOLISH_PENALTY[existing.kind] ?? 0;
       return {
         valid: true,
-        mode: 'bot',
+        mode: 'crane_demolish',
         mergeCoords: [{ r, c }],
         chainCount: 0,
-        trapsBears: trapped.map((t) => t.at),
-        label: 'Clear Tile',
-        sublabel: penalty > 0 ? `-${penalty.toLocaleString()} pts penalty` : 'Frees space'
+        trapsHazards: [],
+        label: 'Board Full → Demolish',
+        sublabel: penalty > 0 ? `-${penalty.toLocaleString()} pts · Frees tile` : 'Frees tile'
+      };
+    }
+
+    // Blueprint preview: wildcard match on empty OR direct +1 tier upgrade on b1..b7
+    if (sim.currentPiece === 'blueprint') {
+      if (existing !== null) {
+        if (!canBlueprintUpgradeDirect(existing.kind)) {
+          return {
+            valid: false,
+            mode: 'invalid',
+            inspectedKind: existing.kind,
+            inspectedSuper: existing.isSuper,
+            mergeCoords: [],
+            chainCount: 0,
+            trapsHazards: [],
+            label: 'Cannot direct-upgrade this tile'
+          };
+        }
+        const nextKind = NEXT_TIER[existing.kind]!;
+        sim.board[r][c] = { id: existing.id, kind: nextKind, isSuper: existing.isSuper };
+        const step = sim.scoreDirectUpgrade(r, c, existing.kind, nextKind, existing.isSuper);
+        const cascades = sim.runMergeCascade(r, c, 1);
+        const allMerges = [step, ...cascades];
+        const last = allMerges[allMerges.length - 1];
+        const trapped = sim.findTrappedHazardsPreview();
+        return {
+          valid: true,
+          mode: 'blueprint',
+          resultingKind: last.resultKind,
+          isSuper: last.isSuper,
+          mergeCoords: this.collectMergeHighlightCoords(allMerges),
+          chainCount: allMerges.length,
+          trapsHazards: trapped.map((t) => t.at),
+          label: cascades.length > 0 ? `Upgrade → Chain ×${allMerges.length}!` : 'Upgrade +1 Tier!',
+          sublabel: last.bonusTag ?? 'Instant Blueprint upgrade',
+          bonusTag: last.bonusTag
+        };
+      }
+
+      const targetKind = sim.resolveBlueprintKind(r, c);
+      if (!targetKind) {
+        return {
+          valid: false,
+          mode: 'invalid',
+          mergeCoords: [],
+          chainCount: 0,
+          trapsHazards: [],
+          label: 'No adjacent match',
+          sublabel: 'Drop on a building to upgrade +1 tier'
+        };
+      }
+      sim.board[r][c] = { id: sim.nextId++, kind: targetKind, isSuper: false };
+      const merges = sim.runMergeCascade(r, c, 0);
+      const trapped = sim.findTrappedHazardsPreview();
+      const last = merges[merges.length - 1];
+      return {
+        valid: true,
+        mode: 'blueprint',
+        resultingKind: last.resultKind,
+        isSuper: last.isSuper,
+        mergeCoords: this.collectMergeHighlightCoords(merges),
+        chainCount: merges.length,
+        trapsHazards: trapped.map((t) => t.at),
+        label: last.isSuper ? 'Wildcard → SUPER!' : 'Wildcard Match!',
+        sublabel: last.bonusTag ?? (merges.length > 1 ? `Chain ×${merges.length}!` : undefined),
+        bonusTag: last.bonusTag
       };
     }
 
@@ -642,65 +894,31 @@ export class TripleTownEngine {
         inspectedSuper: existing.isSuper,
         mergeCoords: [],
         chainCount: 0,
-        trapsBears: [],
+        trapsHazards: [],
         label: 'Tile Occupied'
       };
     }
 
-    if (sim.currentPiece === 'crystal') {
-      const targetKind = sim.resolveCrystalKind(r, c);
-      if (!targetKind) {
-        const trapped = (() => {
-          sim.board[r][c] = { id: sim.nextId++, kind: 'rock', isSuper: false };
-          return sim.findTrappedBearsPreview();
-        })();
-        return {
-          valid: true,
-          mode: 'crystal',
-          resultingKind: 'rock',
-          mergeCoords: [{ r, c }],
-          chainCount: 0,
-          trapsBears: trapped.map((t) => t.at),
-          label: 'No Match → Turns into Boulder',
-          sublabel: trapped.length > 0 ? `Traps ${trapped.length}!` : 'Match 3 boulders → Peak'
-        };
-      }
-      sim.board[r][c] = { id: sim.nextId++, kind: targetKind, isSuper: false };
-      const merges = sim.runMergeCascade(r, c, 0);
-      const trapped = sim.findTrappedBearsPreview();
-      const last = merges[merges.length - 1];
-      return {
-        valid: true,
-        mode: 'crystal',
-        resultingKind: last.resultKind,
-        isSuper: last.isSuper,
-        mergeCoords: this.collectMergeHighlightCoords(merges),
-        chainCount: merges.length,
-        trapsBears: trapped.map((t) => t.at),
-        label: last.isSuper ? 'Wildcard → SUPER!' : 'Wildcard Match!',
-        sublabel: merges.length > 1 ? `Chain ×${merges.length}!` : undefined
-      };
-    }
-
-    if (sim.currentPiece === 'bear' || sim.currentPiece === 'ninja') {
+    // Hazards
+    if (sim.currentPiece === 'roamer' || sim.currentPiece === 'jumper') {
       sim.board[r][c] = { id: sim.nextId++, kind: sim.currentPiece, isSuper: false };
-      const trapped = sim.findTrappedBearsPreview();
+      const trapped = sim.findTrappedHazardsPreview();
       return {
         valid: true,
         mode: 'place',
         resultingKind: sim.currentPiece,
         mergeCoords: [{ r, c }],
         chainCount: 0,
-        trapsBears: trapped.map((t) => t.at),
-        label: trapped.length > 0 ? `Instant Trap ×${trapped.length}!` : 'Place Hazard',
-        sublabel: trapped.length > 0 ? 'Converts directly to Monument' : 'Surround to trap'
+        trapsHazards: trapped.map((t) => t.at),
+        label: trapped.length > 0 ? `Instant Seal ×${trapped.length}!` : 'Place Hazard',
+        sublabel: trapped.length > 0 ? 'Converts directly to Landmark' : 'Surround to seal'
       };
     }
 
     // Normal building piece b1..b4
     sim.board[r][c] = { id: sim.nextId++, kind: sim.currentPiece, isSuper: false };
     const merges = sim.runMergeCascade(r, c, 0);
-    const trapped = sim.findTrappedBearsPreview();
+    const trapped = sim.findTrappedHazardsPreview();
     if (merges.length === 0) {
       return {
         valid: true,
@@ -708,9 +926,9 @@ export class TripleTownEngine {
         resultingKind: sim.currentPiece,
         mergeCoords: [{ r, c }],
         chainCount: 0,
-        trapsBears: trapped.map((t) => t.at),
-        label: trapped.length > 0 ? `Traps ${trapped.length}!` : 'Place Tile',
-        sublabel: trapped.length > 0 ? 'Turns trapped hazard into Monument' : `+${PLACEMENT_POINTS[sim.currentPiece] ?? 0} pts`
+        trapsHazards: trapped.map((t) => t.at),
+        label: trapped.length > 0 ? `Seals ${trapped.length}!` : 'Place Tile',
+        sublabel: trapped.length > 0 ? 'Creates Landmark (+25% neighbor aura)' : `+${PLACEMENT_POINTS[sim.currentPiece] ?? 0} pts`
       };
     }
 
@@ -722,26 +940,93 @@ export class TripleTownEngine {
       isSuper: last.isSuper,
       mergeCoords: this.collectMergeHighlightCoords(merges),
       chainCount: merges.length,
-      trapsBears: trapped.map((t) => t.at),
-      label: last.isSuper ? 'SUPER Merge (2× pts)!' : merges.length > 1 ? `Chain ×${merges.length}!` : 'Merge!',
-      sublabel: trapped.length > 0 ? `Also traps ${trapped.length}!` : undefined
+      trapsHazards: trapped.map((t) => t.at),
+      label: last.isSuper ? 'SUPER Merge!' : merges.length > 1 ? `Chain ×${merges.length}!` : 'Merge!',
+      sublabel: trapped.length > 0 ? `Also seals ${trapped.length}!` : last.bonusTag,
+      bonusTag: last.bonusTag
     };
   }
 
   public interact(r: number, c: number): TurnResult {
-    if (isStorehouse(r, c)) {
-      return this.useStorehouse();
-    }
     if (this.gameOver) {
       return this.invalidResult('place', 'Game is over');
     }
-    if (!isPlayable(r, c)) {
-      return this.invalidResult('place', 'Invalid tile');
+    if (!this.isPlayable(r, c)) {
+      return this.invalidResult('place', 'Blocked by city feature');
     }
 
     const existing = this.board[r][c];
-    if (existing && (existing.kind === 'chest' || existing.kind === 'big_chest')) {
-      return this.openChest(r, c);
+
+    // Crane carry drop / cancel phase (does not require clicking grant)
+    if (this.craneCarry !== null) {
+      if (r === this.craneCarry.from.r && c === this.craneCarry.from.c) {
+        this.board[r][c] = { id: this.nextId++, kind: this.craneCarry.kind, isSuper: this.craneCarry.isSuper };
+        this.craneCarry = null;
+        this.currentPiece = 'crane';
+        this.lastUndoState = null;
+        return {
+          ok: true,
+          action: 'crane_cancel',
+          at: { r, c },
+          merges: [],
+          hazardMoves: [],
+          trappedHazards: [],
+          landmarkMerges: [],
+          scoreDelta: 0,
+          pointsPenalty: 0,
+          craneCarry: null,
+          gameOver: false,
+          endGameBonus: 0
+        };
+      }
+
+      if (existing !== null) {
+        return this.invalidResult('crane_drop', 'Select an empty tile');
+      }
+
+      const undoCandidate = this.serialize();
+      const startScore = this.stats.score;
+      const carry = this.craneCarry;
+      this.board[r][c] = { id: this.nextId++, kind: carry.kind, isSuper: carry.isSuper };
+      this.craneCarry = null;
+      const merges = this.runMergeCascade(r, c, 0);
+      this.turnsSinceUtility = 0;
+      this.hazardStreak = 0;
+      this.lastUndoState = undoCandidate;
+      this.stats.turns += 1;
+
+      const hazardMoves = this.moveHazards(null);
+      const { trappedHazards, landmarkMerges } = this.resolveTrappedHazards();
+      this.recomputeHighestBuilding();
+      this.currentPiece = this.dealNextPiece();
+      this.gameOver = this.checkGameOverState();
+      let endGameBonus = 0;
+      if (this.gameOver) {
+        endGameBonus = this.computeEndGameBonus();
+        this.stats.endGameBonus = endGameBonus;
+        this.stats.score += endGameBonus;
+      }
+
+      return {
+        ok: true,
+        action: 'crane_drop',
+        at: { r, c },
+        placedKind: carry.kind,
+        merges,
+        hazardMoves,
+        trappedHazards,
+        landmarkMerges,
+        scoreDelta: this.stats.score - startScore,
+        pointsPenalty: 0,
+        craneCarry: null,
+        gameOver: this.gameOver,
+        endGameBonus
+      };
+    }
+
+    // Grand Landmark Civic Grant claim
+    if (existing && existing.kind === 'grand_landmark') {
+      return this.claimGrant(r, c);
     }
 
     const undoCandidate = this.serialize();
@@ -750,46 +1035,87 @@ export class TripleTownEngine {
     let placedKind: TileKind | undefined;
     let merges: MergeStep[] = [];
     let pointsPenalty = 0;
-    let justPlacedBearId: number | null = null;
+    let justPlacedHazardId: number | null = null;
 
-    if (this.currentPiece === 'bot') {
+    if (this.currentPiece === 'crane') {
       if (!existing) {
-        return this.invalidResult('bot', 'Select an occupied tile');
+        return this.invalidResult('crane_pick', 'Select an occupied tile');
       }
-      action = 'bot';
-      const botRes = this.executeBotWithoutBearMoves(r, c);
-      merges = botRes.merges;
-      pointsPenalty = botRes.penalty;
-      placedKind = botRes.placedKind;
-      this.turnsSinceUtility = 0;
-      this.bearStreak = 0;
-    } else if (this.currentPiece === 'crystal') {
+      if (existing.kind === 'roamer' || existing.kind === 'jumper') {
+        action = 'crane_seal';
+        const res = this.executeCraneSealWithoutMoves(r, c);
+        merges = res.merges;
+        placedKind = 'landmark';
+        this.turnsSinceUtility = 0;
+        this.hazardStreak = 0;
+      } else {
+        const emptyCount = this.listEmptyPlayable().length;
+        if (emptyCount > 0) {
+          this.lastUndoState = undoCandidate;
+          this.craneCarry = {
+            kind: existing.kind,
+            isSuper: existing.isSuper,
+            from: { r, c }
+          };
+          this.board[r][c] = null;
+          return {
+            ok: true,
+            action: 'crane_pick',
+            at: { r, c },
+            placedKind: existing.kind,
+            merges: [],
+            hazardMoves: [],
+            trappedHazards: [],
+            landmarkMerges: [],
+            scoreDelta: 0,
+            pointsPenalty: 0,
+            craneCarry: this.getCraneCarry(),
+            gameOver: false,
+            endGameBonus: 0
+          };
+        }
+        action = 'crane_demolish';
+        const penalty = DEMOLISH_PENALTY[existing.kind] ?? 0;
+        this.board[r][c] = null;
+        const before = this.stats.score;
+        this.stats.score = Math.max(0, this.stats.score - penalty);
+        pointsPenalty = before - this.stats.score;
+        this.turnsSinceUtility = 0;
+        this.hazardStreak = 0;
+      }
+    } else if (this.currentPiece === 'blueprint') {
+      action = 'blueprint';
       if (existing !== null) {
-        return this.invalidResult('crystal', 'Tile is occupied');
-      }
-      action = 'crystal';
-      const targetKind = this.resolveCrystalKind(r, c);
-      if (targetKind) {
+        if (!canBlueprintUpgradeDirect(existing.kind)) {
+          return this.invalidResult('blueprint', 'Cannot direct-upgrade this tile');
+        }
+        const nextKind = NEXT_TIER[existing.kind]!;
+        this.board[r][c] = { id: this.nextId++, kind: nextKind, isSuper: existing.isSuper };
+        placedKind = nextKind;
+        const step = this.scoreDirectUpgrade(r, c, existing.kind, nextKind, existing.isSuper);
+        const cascades = this.runMergeCascade(r, c, 1);
+        merges = [step, ...cascades];
+      } else {
+        const targetKind = this.resolveBlueprintKind(r, c);
+        if (!targetKind) {
+          return this.invalidResult('blueprint', 'No adjacent match to complete');
+        }
         this.board[r][c] = { id: this.nextId++, kind: targetKind, isSuper: false };
         placedKind = targetKind;
         merges = this.runMergeCascade(r, c, 0);
-      } else {
-        this.board[r][c] = { id: this.nextId++, kind: 'rock', isSuper: false };
-        placedKind = 'rock';
-        this.stats.score += PLACEMENT_POINTS.rock ?? 0;
       }
       this.turnsSinceUtility = 0;
-      this.bearStreak = 0;
-    } else if (this.currentPiece === 'bear' || this.currentPiece === 'ninja') {
+      this.hazardStreak = 0;
+    } else if (this.currentPiece === 'roamer' || this.currentPiece === 'jumper') {
       if (existing !== null) {
         return this.invalidResult('place', 'Tile is occupied');
       }
       const id = this.nextId++;
       this.board[r][c] = { id, kind: this.currentPiece, isSuper: false };
       placedKind = this.currentPiece;
-      justPlacedBearId = id;
+      justPlacedHazardId = id;
       this.turnsSinceUtility += 1;
-      this.bearStreak += 1;
+      this.hazardStreak += 1;
     } else {
       if (existing !== null) {
         return this.invalidResult('place', 'Tile is occupied');
@@ -800,23 +1126,19 @@ export class TripleTownEngine {
       this.stats.score += PLACEMENT_POINTS[this.currentPiece] ?? 0;
       merges = this.runMergeCascade(r, c, 0);
       this.turnsSinceUtility += 1;
-      this.bearStreak = 0;
+      this.hazardStreak = 0;
     }
 
     this.lastUndoState = undoCandidate;
     this.stats.turns += 1;
 
-    // End-of-turn Bear Phase
-    const bearMoves = this.moveBears(justPlacedBearId);
-    const { trappedBears, tombstoneMerges } = this.resolveTrappedBears();
+    // End-of-turn Hazard Phase
+    const hazardMoves = this.moveHazards(justPlacedHazardId);
+    const { trappedHazards, landmarkMerges } = this.resolveTrappedHazards();
 
-    // Update highest building after all merges
     this.recomputeHighestBuilding();
-
-    // Deal next piece
     this.currentPiece = this.dealNextPiece();
 
-    // Check game over & end-game bonus
     this.gameOver = this.checkGameOverState();
     let endGameBonus = 0;
     if (this.gameOver) {
@@ -831,11 +1153,12 @@ export class TripleTownEngine {
       at: { r, c },
       placedKind,
       merges,
-      bearMoves,
-      trappedBears,
-      tombstoneMerges,
+      hazardMoves,
+      trappedHazards,
+      landmarkMerges,
       scoreDelta: this.stats.score - startScore,
       pointsPenalty,
+      craneCarry: null,
       gameOver: this.gameOver,
       endGameBonus
     };
@@ -847,45 +1170,23 @@ export class TripleTownEngine {
       reason,
       action,
       merges: [],
-      bearMoves: [],
-      trappedBears: [],
-      tombstoneMerges: [],
+      hazardMoves: [],
+      trappedHazards: [],
+      landmarkMerges: [],
       scoreDelta: 0,
       pointsPenalty: 0,
+      craneCarry: this.getCraneCarry(),
       gameOver: this.gameOver,
       endGameBonus: 0
     };
   }
 
-  private executeBotWithoutBearMoves(
-    r: number,
-    c: number
-  ): { merges: MergeStep[]; penalty: number; placedKind?: TileKind } {
-    const target = this.board[r][c];
-    if (!target) {
-      return { merges: [], penalty: 0 };
-    }
-
-    if (target.kind === 'bear' || target.kind === 'ninja') {
-      this.board[r][c] = { id: this.nextId++, kind: 'tombstone', isSuper: false };
-      this.stats.score += 500;
-      this.stats.bearsTrapped += 1;
-      const merges = this.runMergeCascade(r, c, 0);
-      return { merges, penalty: 0, placedKind: 'tombstone' };
-    }
-
-    if (target.kind === 'mountain') {
-      this.board[r][c] = { id: this.nextId++, kind: 'chest', isSuper: false };
-      this.stats.score += 1500;
-      const merges = this.runMergeCascade(r, c, 0);
-      return { merges, penalty: 0, placedKind: 'chest' };
-    }
-
-    const penalty = BOT_PENALTY[target.kind] ?? 0;
-    this.board[r][c] = null;
-    const before = this.stats.score;
-    this.stats.score = Math.max(0, this.stats.score - penalty);
-    return { merges: [], penalty: before - this.stats.score };
+  private executeCraneSealWithoutMoves(r: number, c: number): { merges: MergeStep[] } {
+    this.board[r][c] = { id: this.nextId++, kind: 'landmark', isSuper: false };
+    this.stats.score += CRANE_SEAL_POINTS;
+    this.stats.hazardsSealed += 1;
+    const merges = this.runMergeCascade(r, c, 0);
+    return { merges };
   }
 
   private findConnectedGroup(startR: number, startC: number, kind: TileKind): Coord[] {
@@ -900,7 +1201,7 @@ export class TripleTownEngine {
       for (const d of ORTHO_DIRS) {
         const nr = cur.r + d.r;
         const nc = cur.c + d.c;
-        if (!isPlayable(nr, nc)) continue;
+        if (!this.isPlayable(nr, nc)) continue;
         const key = coordKey(nr, nc);
         if (visited.has(key)) continue;
         const cell = this.board[nr][nc];
@@ -914,30 +1215,124 @@ export class TripleTownEngine {
     return group;
   }
 
-  private resolveCrystalKind(r: number, c: number): TileKind | null {
+  private effectiveMergeRequirement(kind: TileKind, group: Coord[]): number {
+    if (kind === 'b8' && this.layout.twist === 'hk_density') {
+      const hasSuper = group.some((p) => this.board[p.r][p.c]?.isSuper);
+      if (hasSuper) return 3;
+    }
+    return mergeRequirement(kind);
+  }
+
+  private resolveBlueprintKind(r: number, c: number): TileKind | null {
     const adjKinds = new Set<TileKind>();
     for (const d of ORTHO_DIRS) {
       const nr = r + d.r;
       const nc = c + d.c;
-      if (!isPlayable(nr, nc)) continue;
+      if (!this.isPlayable(nr, nc)) continue;
       const cell = this.board[nr][nc];
       if (cell && NEXT_TIER[cell.kind] !== undefined) {
         adjKinds.add(cell.kind);
       }
     }
 
-    for (const candidate of CRYSTAL_PRIORITY) {
+    for (const candidate of BLUEPRINT_PRIORITY) {
       if (!adjKinds.has(candidate)) continue;
       const prev = this.board[r][c];
       this.board[r][c] = { id: -1, kind: candidate, isSuper: false };
       const group = this.findConnectedGroup(r, c, candidate);
+      const req = this.effectiveMergeRequirement(candidate, group);
       this.board[r][c] = prev;
-      if (group.length >= mergeRequirement(candidate)) {
+      if (group.length >= req) {
         return candidate;
       }
     }
 
     return null;
+  }
+
+  private computeCityAndAuraBonus(
+    r: number,
+    c: number,
+    group: Coord[],
+    resultKind: TileKind
+  ): { mult: number; tags: string[] } {
+    let mult = 1.0;
+    const tags: string[] = [];
+
+    // City-specific twist bonuses
+    if (this.layout.twist === 'zen_pond') {
+      const nearPond = ORTHO_DIRS.some((d) => this.getFeatureAt(r + d.r, c + d.c) === 'water');
+      if (nearPond) {
+        mult *= 1.35;
+        tags.push('ZEN +35%');
+      }
+    } else if (this.layout.twist === 'tokyo_overclock') {
+      const nearCrossing = ORTHO_DIRS.some((d) => this.getFeatureAt(r + d.r, c + d.c) === 'crossing');
+      if (nearCrossing) {
+        mult *= 1.4;
+        tags.push('CROSSING +40%');
+      }
+    } else if (this.layout.twist === 'nyc_avenue') {
+      if (group.length >= 3) {
+        const sameRow = group.every((p) => p.r === group[0].r);
+        const sameCol = group.every((p) => p.c === group[0].c);
+        if (sameRow || sameCol) {
+          mult *= 1.35;
+          tags.push('GRID +35%');
+        }
+      }
+      const nearPark = ORTHO_DIRS.some((d) => this.getFeatureAt(r + d.r, c + d.c) === 'park');
+      if (nearPark) {
+        mult *= 1.25;
+        tags.push('PARK +25%');
+      }
+    }
+
+    // Landmark adjacency aura (applies to non-landmark merges so landmarks don't self-boost when merging)
+    if (resultKind !== 'grand_landmark') {
+      let auraAdd = 0;
+      for (const d of ORTHO_DIRS) {
+        const nr = r + d.r;
+        const nc = c + d.c;
+        if (!this.isPlayable(nr, nc)) continue;
+        const adj = this.board[nr][nc];
+        if (!adj) continue;
+        if (adj.kind === 'landmark') auraAdd += 0.25;
+        else if (adj.kind === 'grand_landmark') auraAdd += 0.5;
+      }
+      if (auraAdd > 0) {
+        const capped = Math.min(1.0, auraAdd);
+        mult *= 1 + capped;
+        tags.push(`LANDMARK +${Math.round(capped * 100)}%`);
+      }
+    }
+
+    return { mult, tags };
+  }
+
+  private scoreDirectUpgrade(
+    r: number,
+    c: number,
+    sourceKind: TileKind,
+    resultKind: TileKind,
+    isSuper: boolean
+  ): MergeStep {
+    const basePts = MERGE_POINTS[resultKind] ?? 0;
+    const superMult = isSuper ? (this.layout.twist === 'hk_density' ? 2.5 : 2.0) : 1.0;
+    const { mult, tags } = this.computeCityAndAuraBonus(r, c, [{ r, c }], resultKind);
+    const pts = Math.round(basePts * superMult * mult);
+    this.stats.score += pts;
+    const bonusTag = tags.length > 0 ? tags.join(' · ') : undefined;
+    return {
+      fromCoords: [],
+      to: { r, c },
+      sourceKind,
+      resultKind,
+      isSuper,
+      points: pts,
+      chainDepth: 1,
+      bonusTag
+    };
   }
 
   private runMergeCascade(r: number, c: number, baseDepth: number): MergeStep[] {
@@ -950,8 +1345,8 @@ export class TripleTownEngine {
       const nextKind = NEXT_TIER[current.kind];
       if (!nextKind) break;
 
-      const req = mergeRequirement(current.kind);
       const group = this.findConnectedGroup(r, c, current.kind);
+      const req = this.effectiveMergeRequirement(current.kind, group);
       if (group.length < req) break;
 
       depth += 1;
@@ -969,8 +1364,11 @@ export class TripleTownEngine {
       };
 
       const basePts = MERGE_POINTS[nextKind] ?? 0;
-      const chainMult = 1 + (depth - 1) * 0.5;
-      const pts = Math.round(basePts * (isSuper ? 2 : 1) * chainMult);
+      const superMult = isSuper ? (this.layout.twist === 'hk_density' ? 2.5 : 2.0) : 1.0;
+      const chainStep = this.layout.twist === 'tokyo_overclock' ? 1.0 : 0.5;
+      const chainMult = 1 + (depth - 1) * chainStep;
+      const { mult: twistMult, tags } = this.computeCityAndAuraBonus(r, c, group, nextKind);
+      const pts = Math.round(basePts * superMult * chainMult * twistMult);
       this.stats.score += pts;
 
       if (depth > this.stats.bestChain) {
@@ -987,7 +1385,8 @@ export class TripleTownEngine {
         resultKind: nextKind,
         isSuper,
         points: pts,
-        chainDepth: depth
+        chainDepth: depth,
+        bonusTag: tags.length > 0 ? tags.join(' · ') : undefined
       });
     }
 
@@ -996,9 +1395,9 @@ export class TripleTownEngine {
 
   private listEmptyPlayable(): Coord[] {
     const out: Coord[] = [];
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         if (this.board[r][c] === null) {
           out.push({ r, c });
         }
@@ -1007,67 +1406,66 @@ export class TripleTownEngine {
     return out;
   }
 
-  private moveBears(justPlacedBearId: number | null): BearMove[] {
-    const moves: BearMove[] = [];
-    const normals: Array<{ id: number; r: number; c: number }> = [];
-    const ninjas: Array<{ id: number; r: number; c: number }> = [];
+  private moveHazards(justPlacedHazardId: number | null): HazardMove[] {
+    const moves: HazardMove[] = [];
+    const roamers: Array<{ id: number; r: number; c: number }> = [];
+    const jumpers: Array<{ id: number; r: number; c: number }> = [];
 
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         const cell = this.board[r][c];
-        if (!cell || cell.id === justPlacedBearId) continue;
-        if (cell.kind === 'bear') {
-          normals.push({ id: cell.id, r, c });
-        } else if (cell.kind === 'ninja') {
-          ninjas.push({ id: cell.id, r, c });
+        if (!cell || cell.id === justPlacedHazardId) continue;
+        if (cell.kind === 'roamer') {
+          roamers.push({ id: cell.id, r, c });
+        } else if (cell.kind === 'jumper') {
+          jumpers.push({ id: cell.id, r, c });
         }
       }
     }
 
-    // Fisher-Yates shuffle so bear movement order is fair
-    for (let i = normals.length - 1; i > 0; i--) {
+    for (let i = roamers.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng() * (i + 1));
-      const tmp = normals[i];
-      normals[i] = normals[j];
-      normals[j] = tmp;
+      const tmp = roamers[i];
+      roamers[i] = roamers[j];
+      roamers[j] = tmp;
     }
 
-    for (const b of normals) {
-      const cur = this.board[b.r][b.c];
-      if (!cur || cur.id !== b.id || cur.kind !== 'bear') continue;
+    for (const h of roamers) {
+      const cur = this.board[h.r][h.c];
+      if (!cur || cur.id !== h.id || cur.kind !== 'roamer') continue;
       const options: Coord[] = [];
       for (const d of ORTHO_DIRS) {
-        const nr = b.r + d.r;
-        const nc = b.c + d.c;
-        if (isPlayable(nr, nc) && this.board[nr][nc] === null) {
+        const nr = h.r + d.r;
+        const nc = h.c + d.c;
+        if (this.isPlayable(nr, nc) && this.board[nr][nc] === null) {
           options.push({ r: nr, c: nc });
         }
       }
       if (options.length === 0) continue;
       const dest = options[Math.floor(this.rng() * options.length)];
       this.board[dest.r][dest.c] = cur;
-      this.board[b.r][b.c] = null;
+      this.board[h.r][h.c] = null;
       moves.push({
-        id: b.id,
-        kind: 'bear',
-        from: { r: b.r, c: b.c },
+        id: h.id,
+        kind: 'roamer',
+        from: { r: h.r, c: h.c },
         to: dest
       });
     }
 
-    for (const n of ninjas) {
-      const cur = this.board[n.r][n.c];
-      if (!cur || cur.id !== n.id || cur.kind !== 'ninja') continue;
+    for (const j of jumpers) {
+      const cur = this.board[j.r][j.c];
+      if (!cur || cur.id !== j.id || cur.kind !== 'jumper') continue;
       const empties = this.listEmptyPlayable();
       if (empties.length === 0) continue;
       const dest = empties[Math.floor(this.rng() * empties.length)];
       this.board[dest.r][dest.c] = cur;
-      this.board[n.r][n.c] = null;
+      this.board[j.r][j.c] = null;
       moves.push({
-        id: n.id,
-        kind: 'ninja',
-        from: { r: n.r, c: n.c },
+        id: j.id,
+        kind: 'jumper',
+        from: { r: j.r, c: j.c },
         to: dest
       });
     }
@@ -1075,40 +1473,40 @@ export class TripleTownEngine {
     return moves;
   }
 
-  private findTrappedBearsPreview(): TrappedBear[] {
-    const trapped: TrappedBear[] = [];
+  private findTrappedHazardsPreview(): TrappedHazard[] {
+    const trapped: TrappedHazard[] = [];
     const visited = new Set<string>();
 
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         const key = coordKey(r, c);
         if (visited.has(key)) continue;
         const cell = this.board[r][c];
-        if (!cell || cell.kind !== 'bear') continue;
+        if (!cell || cell.kind !== 'roamer') continue;
 
-        const comp = this.findConnectedGroup(r, c, 'bear');
+        const comp = this.findConnectedGroup(r, c, 'roamer');
         for (const p of comp) visited.add(coordKey(p.r, p.c));
 
         const hasExit = comp.some((p) =>
-          ORTHO_DIRS.some((d) => isPlayable(p.r + d.r, p.c + d.c) && this.board[p.r + d.r][p.c + d.c] === null)
+          ORTHO_DIRS.some((d) => this.isPlayable(p.r + d.r, p.c + d.c) && this.board[p.r + d.r][p.c + d.c] === null)
         );
         if (!hasExit) {
           for (const p of comp) {
             const b = this.board[p.r][p.c];
-            if (b) trapped.push({ id: b.id, kind: 'bear', at: p });
+            if (b) trapped.push({ id: b.id, kind: 'roamer', at: p });
           }
         }
       }
     }
 
     if (this.listEmptyPlayable().length === 0) {
-      for (let r = 0; r < GRID_SIZE; r++) {
-        for (let c = 0; c < GRID_SIZE; c++) {
-          if (!isPlayable(r, c)) continue;
+      for (let r = 0; r < this.layout.rows; r++) {
+        for (let c = 0; c < this.layout.cols; c++) {
+          if (!this.isPlayable(r, c)) continue;
           const cell = this.board[r][c];
-          if (cell && cell.kind === 'ninja') {
-            trapped.push({ id: cell.id, kind: 'ninja', at: { r, c } });
+          if (cell && cell.kind === 'jumper') {
+            trapped.push({ id: cell.id, kind: 'jumper', at: { r, c } });
           }
         }
       }
@@ -1117,86 +1515,83 @@ export class TripleTownEngine {
     return trapped;
   }
 
-  private resolveTrappedBears(): { trappedBears: TrappedBear[]; tombstoneMerges: MergeStep[] } {
-    const trappedBears: TrappedBear[] = [];
-    const tombstoneMerges: MergeStep[] = [];
-    const newTombCoords: Coord[] = [];
+  private resolveTrappedHazards(): { trappedHazards: TrappedHazard[]; landmarkMerges: MergeStep[] } {
+    const trappedHazards: TrappedHazard[] = [];
+    const landmarkMerges: MergeStep[] = [];
+    const newLandmarkCoords: Coord[] = [];
     const visited = new Set<string>();
 
-    // Normal bear connected components
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         const key = coordKey(r, c);
         if (visited.has(key)) continue;
         const cell = this.board[r][c];
-        if (!cell || cell.kind !== 'bear') continue;
+        if (!cell || cell.kind !== 'roamer') continue;
 
-        const comp = this.findConnectedGroup(r, c, 'bear');
+        const comp = this.findConnectedGroup(r, c, 'roamer');
         for (const p of comp) visited.add(coordKey(p.r, p.c));
 
         const hasExit = comp.some((p) =>
-          ORTHO_DIRS.some((d) => isPlayable(p.r + d.r, p.c + d.c) && this.board[p.r + d.r][p.c + d.c] === null)
+          ORTHO_DIRS.some((d) => this.isPlayable(p.r + d.r, p.c + d.c) && this.board[p.r + d.r][p.c + d.c] === null)
         );
         if (!hasExit) {
           const count = comp.length;
           this.stats.score += 500 * count * count;
-          this.stats.bearsTrapped += count;
+          this.stats.hazardsSealed += count;
           for (const p of comp) {
             const b = this.board[p.r][p.c];
             if (b) {
-              trappedBears.push({ id: b.id, kind: 'bear', at: p });
-              this.board[p.r][p.c] = { id: this.nextId++, kind: 'tombstone', isSuper: false };
-              newTombCoords.push(p);
+              trappedHazards.push({ id: b.id, kind: 'roamer', at: p });
+              this.board[p.r][p.c] = { id: this.nextId++, kind: 'landmark', isSuper: false };
+              newLandmarkCoords.push(p);
             }
           }
         }
       }
     }
 
-    // Ninja bears trapped only when entire playable board has 0 empty cells
     if (this.listEmptyPlayable().length === 0) {
-      const ninjas: Coord[] = [];
-      for (let r = 0; r < GRID_SIZE; r++) {
-        for (let c = 0; c < GRID_SIZE; c++) {
-          if (!isPlayable(r, c)) continue;
+      const jumpers: Coord[] = [];
+      for (let r = 0; r < this.layout.rows; r++) {
+        for (let c = 0; c < this.layout.cols; c++) {
+          if (!this.isPlayable(r, c)) continue;
           const cell = this.board[r][c];
-          if (cell && cell.kind === 'ninja') {
-            ninjas.push({ r, c });
+          if (cell && cell.kind === 'jumper') {
+            jumpers.push({ r, c });
           }
         }
       }
-      if (ninjas.length > 0) {
-        const count = ninjas.length;
+      if (jumpers.length > 0) {
+        const count = jumpers.length;
         this.stats.score += 1000 * count * count;
-        this.stats.bearsTrapped += count;
-        for (const p of ninjas) {
-          const n = this.board[p.r][p.c];
-          if (n) {
-            trappedBears.push({ id: n.id, kind: 'ninja', at: p });
-            this.board[p.r][p.c] = { id: this.nextId++, kind: 'tombstone', isSuper: false };
-            newTombCoords.push(p);
+        this.stats.hazardsSealed += count;
+        for (const p of jumpers) {
+          const j = this.board[p.r][p.c];
+          if (j) {
+            trappedHazards.push({ id: j.id, kind: 'jumper', at: p });
+            this.board[p.r][p.c] = { id: this.nextId++, kind: 'landmark', isSuper: false };
+            newLandmarkCoords.push(p);
           }
         }
       }
     }
 
-    // Cascade any newly formed tombstones
-    for (const p of newTombCoords) {
+    for (const p of newLandmarkCoords) {
       const cell = this.board[p.r][p.c];
-      if (!cell || cell.kind !== 'tombstone') continue;
+      if (!cell || cell.kind !== 'landmark') continue;
       const steps = this.runMergeCascade(p.r, p.c, 0);
-      tombstoneMerges.push(...steps);
+      landmarkMerges.push(...steps);
     }
 
-    return { trappedBears, tombstoneMerges };
+    return { trappedHazards, landmarkMerges };
   }
 
   private countActiveKind(kind: TileKind): number {
     let count = 0;
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         if (this.board[r][c]?.kind === kind) {
           count += 1;
         }
@@ -1206,27 +1601,26 @@ export class TripleTownEngine {
   }
 
   private dealNextPiece(): PieceKind {
-    const activeNinjas = this.countActiveKind('ninja');
+    const activeJumpers = this.countActiveKind('jumper');
 
-    // Anti-drought fairness guard: guarantee utility if player hasn't seen one in UTILITY_DROUGHT_TURNS
     if (this.turnsSinceUtility >= UTILITY_DROUGHT_TURNS) {
       this.turnsSinceUtility = 0;
-      this.bearStreak = 0;
-      if (activeNinjas > 0) {
-        return this.rng() < 0.7 ? 'bot' : 'crystal';
+      this.hazardStreak = 0;
+      if (activeJumpers > 0) {
+        return this.rng() < 0.7 ? 'crane' : 'blueprint';
       }
-      return this.rng() < 0.5 ? 'crystal' : 'bot';
+      return this.rng() < 0.5 ? 'blueprint' : 'crane';
     }
 
     const base = getPieceWeightsForTurn(this.stats.turns);
-    let bearWeight = base.bear;
-    let ninjaWeight = base.ninja;
-    if (this.bearStreak >= MAX_BEAR_STREAK) {
-      bearWeight = 0;
-      ninjaWeight = 0;
-    } else if (activeNinjas >= MAX_ACTIVE_NINJAS) {
-      bearWeight = base.bear + base.ninja;
-      ninjaWeight = 0;
+    let roamerWeight = base.roamer;
+    let jumperWeight = base.jumper;
+    if (this.hazardStreak >= MAX_HAZARD_STREAK) {
+      roamerWeight = 0;
+      jumperWeight = 0;
+    } else if (activeJumpers >= MAX_ACTIVE_JUMPERS) {
+      roamerWeight = base.roamer + base.jumper;
+      jumperWeight = 0;
     }
 
     const weights: Array<[PieceKind, number]> = [
@@ -1234,10 +1628,10 @@ export class TripleTownEngine {
       ['b2', base.b2],
       ['b3', base.b3],
       ['b4', base.b4],
-      ['bear', bearWeight],
-      ['ninja', ninjaWeight],
-      ['crystal', base.crystal],
-      ['bot', base.bot]
+      ['roamer', roamerWeight],
+      ['jumper', jumperWeight],
+      ['blueprint', base.blueprint],
+      ['crane', base.crane]
     ];
 
     const total = weights.reduce((acc, [, w]) => acc + w, 0);
@@ -1252,9 +1646,9 @@ export class TripleTownEngine {
 
   private seedStarterBoard(): void {
     const coords: Coord[] = [];
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (isPlayable(r, c)) coords.push({ r, c });
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (this.isPlayable(r, c)) coords.push({ r, c });
       }
     }
 
@@ -1265,24 +1659,20 @@ export class TripleTownEngine {
       coords[j] = tmp;
     }
 
+    const targetCount = Math.round(coords.length * 0.17);
     let placed = 0;
-    let rocksPlaced = 0;
     for (const p of coords) {
-      if (placed >= 6) break;
+      if (placed >= targetCount) break;
       const roll = this.rng();
       let kind: TileKind = 'b1';
-      if (roll < 0.56) {
+      if (roll < 0.62) {
         kind = 'b1';
-      } else if (roll < 0.8) {
+      } else if (roll < 0.88) {
         kind = 'b2';
-      } else if (roll < 0.92) {
+      } else {
         kind = 'b3';
-      } else if (rocksPlaced < 1) {
-        kind = 'rock';
-        rocksPlaced += 1;
       }
 
-      // Ensure zero pre-existing 3-matches
       this.board[p.r][p.c] = { id: this.nextId++, kind, isSuper: false };
       if (this.findConnectedGroup(p.r, p.c, kind).length >= mergeRequirement(kind)) {
         this.board[p.r][p.c] = null;
@@ -1293,15 +1683,18 @@ export class TripleTownEngine {
   }
 
   private checkGameOverState(): boolean {
+    if (this.craneCarry !== null) return false;
     if (this.listEmptyPlayable().length > 0) return false;
-    if (this.currentPiece === 'bot' || this.heldPiece === 'bot') return false;
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    if (this.currentPiece === 'crane' || this.heldPiece === 'crane') return false;
+
+    const hasBlueprint = this.currentPiece === 'blueprint' || this.heldPiece === 'blueprint';
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         const cell = this.board[r][c];
-        if (cell && (cell.kind === 'chest' || cell.kind === 'big_chest')) {
-          return false;
-        }
+        if (!cell) continue;
+        if (cell.kind === 'grand_landmark') return false;
+        if (hasBlueprint && canBlueprintUpgradeDirect(cell.kind)) return false;
       }
     }
     return true;
@@ -1309,11 +1702,11 @@ export class TripleTownEngine {
 
   private computeEndGameBonus(): number {
     let total = 0;
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         const cell = this.board[r][c];
-        if (!cell || !isBuilding(cell.kind)) continue;
+        if (!cell) continue;
         const base = ENDGAME_BONUS[cell.kind] ?? 0;
         total += base * (cell.isSuper ? 2 : 1);
       }
@@ -1323,9 +1716,9 @@ export class TripleTownEngine {
 
   private recomputeHighestBuilding(): void {
     let best: BuildingKind = this.stats.highestBuilding;
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
-        if (!isPlayable(r, c)) continue;
+    for (let r = 0; r < this.layout.rows; r++) {
+      for (let c = 0; c < this.layout.cols; c++) {
+        if (!this.isPlayable(r, c)) continue;
         const cell = this.board[r][c];
         if (cell && isBuilding(cell.kind) && buildingRank(cell.kind) > buildingRank(best)) {
           best = cell.kind;
@@ -1350,15 +1743,16 @@ export class TripleTownEngine {
     return out;
   }
 
-  private cloneForPreview(): TripleTownEngine {
-    const clone = new TripleTownEngine(() => 0);
+  private cloneForPreview(): CityPuzzleEngine {
+    const clone = new CityPuzzleEngine(() => 0, this.cityId);
     clone.board = cloneBoard(this.board);
     clone.currentPiece = this.currentPiece;
     clone.heldPiece = this.heldPiece;
+    clone.craneCarry = this.getCraneCarry();
     clone.stats = { ...this.stats };
     clone.gameOver = this.gameOver;
     clone.nextId = this.nextId;
-    clone.bearStreak = this.bearStreak;
+    clone.hazardStreak = this.hazardStreak;
     clone.turnsSinceUtility = this.turnsSinceUtility;
     return clone;
   }

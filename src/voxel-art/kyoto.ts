@@ -3,6 +3,7 @@ import type { TileKind } from '../types';
 import {
   addBox,
   addHazardRing,
+  addLandmarkAura,
   addRecessedWindows,
   addSteppedGableRoof,
   addStoneLantern,
@@ -11,7 +12,7 @@ import {
 } from './primitives';
 import { buildSharedTile } from './shared';
 
-export function buildKyotoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot'): number {
+export function buildKyotoTile(g: THREE.Group, kind: TileKind | 'blueprint' | 'crane'): number {
   switch (kind) {
     case 'b1': {
       // Zen Moss Garden Mound with stepping stones, tiny stream edge & sakura petals
@@ -255,7 +256,7 @@ export function buildKyotoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       g.userData.floatPivot = fp;
       return 3.45;
     }
-    case 'bear': {
+    case 'roamer': {
       // Wandering Tanuki — oversized woven straw hat (kasa) + leaf + tilted-up eye-mask face + sake gourd + wagging tail!
       addHazardRing(g, 0xe76f51, false);
       const body = new THREE.Group();
@@ -296,7 +297,7 @@ export function buildKyotoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       g.userData.tailPivot = tail;
       return 1.38;
     }
-    case 'ninja': {
+    case 'jumper': {
       // Kitsune Trickster — wide fanned 3 tails + tilted-up white/crimson mask + orbiting blue fox-fire!
       addHazardRing(g, 0x38bdf8, true);
       const body = new THREE.Group();
@@ -351,19 +352,9 @@ export function buildKyotoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       g.userData.orbitProp = orbit;
       return 1.45;
     }
-    case 'tombstone': {
-      // Detailed Mossy Jizo Statue with stone halo & red bib
-      addBox(g, 0.72, 0.16, 0.68, 0, 0.08, 0, 0x57534e);
-      addBox(g, 0.58, 0.08, 0.54, 0, 0.2, 0, 0x78716c);
-      addBox(g, 0.44, 0.46, 0.36, 0, 0.46, 0, 0x9ca3af);
-      addBox(g, 0.34, 0.22, 0.08, 0, 0.54, 0.21, 0xdc2626);
-      addBox(g, 0.38, 0.34, 0.34, 0, 0.84, 0, 0xa8a29e);
-      addBox(g, 0.52, 0.52, 0.08, 0, 0.78, -0.18, 0x6b7280); // stone halo backing
-      addBox(g, 0.24, 0.08, 0.2, -0.22, 0.26, 0.16, 0x52b788, { castShadow: false });
-      return 1.1;
-    }
-    case 'shrine1': {
-      // Iconic Vermilion Torii Gate + paired mini stone lanterns
+    case 'landmark': {
+      // Iconic Vermilion Torii Gate + paired mini stone lanterns (+25% neighbor aura)
+      addLandmarkAura(g, 0xfbbf24, false);
       addBox(g, 1.18, 0.1, 0.96, 0, 0.05, 0, 0x9ca3af);
       addBox(g, 0.16, 1.04, 0.16, -0.36, 0.6, 0, 0xdc2626);
       addBox(g, 0.16, 1.04, 0.16, 0.36, 0.6, 0, 0xdc2626);
@@ -377,8 +368,9 @@ export function buildKyotoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
       addStoneLantern(g, 0.44, 0.34, 0.48);
       return 1.35;
     }
-    case 'shrine2': {
-      // Grand Inari Temple with twin white fox guardians & stepped vermilion-gold roof!
+    case 'grand_landmark': {
+      // Grand Inari Temple with twin white fox guardians & stepped vermilion-gold roof (+50% aura / Grant!)
+      addLandmarkAura(g, 0xf59e0b, true);
       addBox(g, 1.3, 0.14, 1.28, 0, 0.07, 0, 0x78716c);
       addBox(g, 1.02, 0.82, 0.84, 0, 0.54, -0.06, 0xdc2626);
       addBox(g, 0.46, 0.52, 0.08, 0, 0.42, 0.39, 0xfff3c4, {
@@ -386,7 +378,6 @@ export function buildKyotoTile(g: THREE.Group, kind: TileKind | 'crystal' | 'bot
         emissiveIntensity: 0.6
       });
       const top = addSteppedGableRoof(g, 1.18, 1.04, 0.96, 0x2f333d, 0xfacc15, 3, 0.14);
-      // Tiny guardian fox statues flanking entrance
       for (const sx of [-0.42, 0.42]) {
         addBox(g, 0.18, 0.26, 0.18, sx, 0.26, 0.48, 0xf8fafc);
         addBox(g, 0.12, 0.08, 0.14, sx, 0.42, 0.48, 0xdc2626);

@@ -18,7 +18,7 @@ import type {
 } from './types';
 
 const BUILDING_ORDER: BuildingKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9'];
-const CODEX_KEYS: TileKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'bear', 'ninja'];
+const CODEX_KEYS: TileKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'roamer', 'jumper'];
 const PROFILE_KEY = 'bts_profile_v1';
 
 const viewportEl = document.getElementById('viewport')!;
@@ -162,7 +162,7 @@ function loadSavedRun(mode: GameModeType, cityId: CityId): SerializedEngineState
     const raw = localStorage.getItem(saveKeyFor(mode, cityId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SerializedEngineState;
-    if (parsed && parsed.version === 1 && !parsed.gameOver && Array.isArray(parsed.board)) {
+    if (parsed && parsed.version === 2 && parsed.cityId === cityId && !parsed.gameOver && Array.isArray(parsed.board)) {
       return parsed;
     }
   } catch {
@@ -272,43 +272,49 @@ function renderPreview(preview: PreviewInfo | null, coord: Coord | null, city: C
   }
 
   if (!preview.valid) {
-    if (preview.inspectedKind) {
+    if (preview.inspectedFeature) {
+      previewText.textContent = `✨ ${preview.label} · ${preview.sublabel ?? ''}`;
+    } else if (preview.inspectedKind) {
       const m = city.tiles[preview.inspectedKind];
       const tierIdx = BUILDING_ORDER.indexOf(preview.inspectedKind as BuildingKind);
       const tierTag = tierIdx >= 0 ? ` (Tier ${tierIdx + 1})` : '';
       const superTag = preview.inspectedSuper ? '⭐ SUPER ' : '';
       previewText.textContent = `${superTag}${m.icon} ${m.name}${tierTag} · ${m.role}`;
     } else {
-      previewText.textContent = 'Blocked — release to cancel';
+      previewText.textContent = preview.label || 'Blocked — release to cancel';
     }
     return;
   }
 
   let msg = preview.label;
-  if (preview.mode === 'store') {
-    msg = 'Drop on Storehouse to Hold / Swap';
-  } else if (preview.mode === 'chest') {
-    msg = `Release to open (${preview.label.match(/\+[\d,]+/)?.[0] ?? '+bonus'})`;
+  if (preview.mode === 'grant') {
+    msg = `Release to claim (${preview.label.match(/\+[\d,]+/)?.[0] ?? '+20k'})`;
+  } else if (preview.mode === 'crane_cancel') {
+    msg = 'Release to return tile & keep Crane';
+  } else if (preview.mode === 'crane_pick') {
+    msg = 'Release to lift tile · Drop anywhere empty';
   } else if (preview.resultingKind) {
     const targetName = city.tiles[preview.resultingKind].name;
     if (preview.chainCount > 1) {
       msg = `Chain ×${preview.chainCount} → ${targetName}!`;
     } else if (preview.isSuper) {
-      msg = `SUPER ${targetName} (2× pts)!`;
+      msg = `SUPER ${targetName}!`;
+    } else if (preview.mode === 'blueprint') {
+      msg = `Blueprint → ${targetName}!`;
     } else if (preview.resultingKind !== game.getCurrentPiece()) {
       msg = `→ ${targetName}`;
     } else {
       msg = 'Drop to place';
     }
   }
-  if (preview.sublabel && preview.mode !== 'store' && preview.mode !== 'chest') {
+  if (preview.sublabel && preview.mode !== 'grant' && preview.mode !== 'crane_cancel' && preview.mode !== 'crane_pick') {
     msg += ` · ${preview.sublabel}`;
   }
 
   previewText.textContent = msg;
-  if (preview.trapsBears.length > 0) {
+  if (preview.trapsHazards.length > 0) {
     previewBar.classList.add('has-trap');
-  } else if (preview.mergeCoords.length >= 3 || preview.mode === 'chest') {
+  } else if (preview.mergeCoords.length >= 3 || preview.mode === 'grant' || preview.mode === 'blueprint') {
     previewBar.classList.add('has-merge');
   }
 }
@@ -316,12 +322,12 @@ function renderPreview(preview: PreviewInfo | null, coord: Coord | null, city: C
 function renderGuideModal(city: CityConfig): void {
   const discovered = new Set(profile.discoveredByCity[city.id]);
   const discCount = CODEX_KEYS.filter((k) => discovered.has(k)).length;
-  guideEyebrowEl.textContent = `${city.name.toUpperCase()} CODEX · ${discCount} / ${CODEX_KEYS.length} DISCOVERED`;
+  guideEyebrowEl.textContent = `${city.name.toUpperCase()} (${city.gridLabel}) · ${discCount} / ${CODEX_KEYS.length} DISCOVERED`;
 
   const chips = BUILDING_ORDER.map((k, i) => {
     const m = city.tiles[k];
     const isFound = discovered.has(k) || i < 4;
-    const note = i === 7 ? ' (4→9)' : i === 8 ? ' (Max)' : '';
+    const note = i === 7 ? (city.id === 'hongkong' ? ' (3★→9)' : ' (4→9)') : i === 8 ? ' (Max)' : '';
     if (!isFound) {
       return `<span class="guide-chip locked"><span class="guide-chip-dot" style="background:#475569"></span>🔒 Tier ${i + 1}${note}</span>`;
     }
@@ -329,16 +335,8 @@ function renderGuideModal(city: CityConfig): void {
     return `<span class="guide-chip"><span class="guide-chip-dot" style="background:${m.swatch}"></span>${m.icon} ${m.shortName}${note}${check}</span>`;
   }).join('');
 
-  const mKeys = ['bear', 'tombstone', 'shrine1', 'shrine2', 'chest', 'big_chest'] as const;
-  const bearChips = mKeys
-    .map((k) => {
-      const m = city.tiles[k];
-      return `<span class="guide-chip"><span class="guide-chip-dot" style="background:${m.swatch}"></span>${m.icon} ${m.shortName}</span>`;
-    })
-    .join('');
-
-  const rKeys = ['crystal', 'rock', 'mountain', 'chest'] as const;
-  const rockChips = rKeys
+  const mKeys = ['roamer', 'landmark', 'grand_landmark'] as const;
+  const landmarkChips = mKeys
     .map((k) => {
       const m = city.tiles[k];
       return `<span class="guide-chip"><span class="guide-chip-dot" style="background:${m.swatch}"></span>${m.icon} ${m.shortName}</span>`;
@@ -347,33 +345,33 @@ function renderGuideModal(city: CityConfig): void {
 
   guideContentEl.innerHTML = `
     <div class="guide-section">
-      <h3>Main Building Chain (3 → Next · 4+ = 2× SUPER)</h3>
+      <h3>City Layout Twist: ${city.gridLabel} · ${city.twistTitle}</h3>
+      <div class="guide-tip" style="margin-bottom:4px">${city.twistDesc}</div>
+    </div>
+    <div class="guide-section">
+      <h3>Main Building Chain (3 → Next · 4+ = SUPER)</h3>
       <div class="guide-chain">${chips}</div>
     </div>
     <div class="guide-section">
-      <h3>Enemies &amp; Monument Chain</h3>
-      <div class="guide-chain">${bearChips}</div>
-    </div>
-    <div class="guide-section">
-      <h3>Wildcard &amp; Rock Chain</h3>
-      <div class="guide-chain">${rockChips}</div>
+      <h3>Hazard → Landmark Aura Chain</h3>
+      <div class="guide-chain">${landmarkChips}</div>
     </div>
     <div class="guide-grid">
       <div class="guide-tip">
-        <strong>${city.tiles.bear.icon} ${city.tiles.bear.name}</strong><br/>
-        Wanders 1 orthogonal tile per turn. Pulsing red ring = <strong>1 exit left!</strong> Box it in (or a group) to seal into a <strong>${city.tiles.tombstone.name}</strong>.
+        <strong>${city.tiles.roamer.icon} ${city.tiles.roamer.name}</strong><br/>
+        Wanders 1 tile/turn. Pulsing red ring = <strong>1 exit left!</strong> Box it in to seal into a <strong>${city.tiles.landmark.name}</strong> (+25% aura to neighboring merges).
       </div>
       <div class="guide-tip">
-        <strong>${city.tiles.ninja.icon} ${city.tiles.ninja.name}</strong><br/>
-        Teleports to any open tile each turn. Only turns into a ${city.tiles.tombstone.shortName} when the board fills — or zap with a ${city.tiles.bot.shortName}!
+        <strong>${city.tiles.jumper.icon} ${city.tiles.jumper.name}</strong><br/>
+        Teleports to any open tile each turn. Fill the board or seal with a <strong>${city.tiles.crane.shortName}</strong>.
       </div>
       <div class="guide-tip">
-        <strong>${city.tiles.crystal.icon} ${city.tiles.crystal.name}</strong><br/>
-        Matches the highest-tier adjacent group (even 3 ${city.tiles.b8.shortName} → ${city.tiles.b9.shortName}). If unmatched, it hardens into a <strong>${city.tiles.rock.name}</strong>.
+        <strong>${city.tiles.blueprint.icon} ${city.tiles.blueprint.name}</strong><br/>
+        Drop on an empty tile to complete a wildcard match, <strong>OR</strong> drop directly on any Tier 1–7 building to upgrade it <strong>+1 tier!</strong>
       </div>
       <div class="guide-tip">
-        <strong>${city.tiles.bot.icon} ${city.tiles.bot.name}</strong><br/>
-        Clears buildings (small penalty), turns enemies straight into <strong>${city.tiles.tombstone.name}</strong>, and cracks a <strong>${city.tiles.mountain.name}</strong> into a <strong>${city.tiles.chest.name}</strong>!
+        <strong>${city.tiles.crane.icon} ${city.tiles.crane.name}</strong><br/>
+        <strong>Relocate</strong> any building to an empty tile, or <strong>seal</strong> a hazard straight into a Landmark. When full, demolishes to save the run.
       </div>
     </div>
   `;
@@ -394,9 +392,9 @@ function renderCityCarousel(): void {
   citySlideEl.innerHTML = `
     <div class="city-card-top">
       <span class="city-card-name">${medal ? `${medal} ` : ''}${c.name}</span>
-      <span class="city-counter">${discCount}/${CODEX_KEYS.length} · ${selectedCityIndex + 1}/${CITY_ORDER.length}</span>
+      <span class="city-counter">${c.gridLabel} · ${discCount}/${CODEX_KEYS.length}</span>
     </div>
-    <div class="city-card-sub">${c.subtitle}</div>
+    <div class="city-card-sub">${c.twistTitle} — ${c.twistDesc}</div>
     <div class="city-slide-meta">
       <span class="city-card-badge">${c.badge}</span>
       ${best > 0 ? `<span class="city-card-best">BEST ${best.toLocaleString()}</span>` : '<span class="city-card-best">NEW</span>'}
@@ -510,11 +508,11 @@ const game = new BuildThatShitGame(viewportEl, worldOverlayEl, {
       ? `DAILY ${getDailyChallengeConfig().label} · PURE SKILL`
       : 'BOARD FULL · PURE SKILL RUN';
     goTitle.textContent = city.quips.gameOver;
-    goCityLine.textContent = `${city.name} · ${stats.supersBuilt} Super · ${stats.chestsOpened} Chests`;
+    goCityLine.textContent = `${city.name} (${city.gridLabel}) · ${stats.supersBuilt} Super · ${stats.grantsClaimed} Grants`;
     goScore.textContent = stats.score.toLocaleString();
     goHighest.textContent = `${city.tiles[stats.highestBuilding].icon} ${city.tiles[stats.highestBuilding].name}`;
     goTurns.textContent = String(stats.turns);
-    goExtra.textContent = `${stats.bearsTrapped} / ×${stats.bestChain}`;
+    goExtra.textContent = `${stats.hazardsSealed} / ×${stats.bestChain}`;
     if (stats.endGameBonus > 0) {
       goBonusEl.textContent = `TOWN BONUS INCLUDED: +${stats.endGameBonus.toLocaleString()} PTS!`;
       goBonusEl.classList.remove('hidden');
@@ -615,7 +613,7 @@ btnCityNext.addEventListener('click', () => selectCityByIndex(selectedCityIndex 
 btnStart.addEventListener('click', () => launchGame('classic', false));
 btnNewRun.addEventListener('click', () => launchGame('classic', true));
 btnDaily.addEventListener('click', () => launchGame('daily', false));
-btnStorehouse.addEventListener('click', () => game.useStorehouse());
+btnStorehouse.addEventListener('click', () => game.useHold());
 btnUndo.addEventListener('click', () => game.undo());
 btnRotate.addEventListener('click', () => game.rotateCamera(1));
 btnPauseRotate.addEventListener('click', () => game.rotateCamera(1));
@@ -647,7 +645,7 @@ btnShare.addEventListener('click', async () => {
   const { stats, city, mode, dateKey } = lastCompletedRun;
   const top = city.tiles[stats.highestBuilding];
   const prefix = mode === 'daily' ? `📅 Daily ${dateKey} · ` : '';
-  const text = `${prefix}Build That Shit (${city.name}) — ${stats.score.toLocaleString()} pts | Top: ${top.icon} ${top.name} | ${stats.turns} turns | Chain ×${stats.bestChain} | ${stats.bearsTrapped} trapped`;
+  const text = `${prefix}Build That Shit (${city.name} ${city.gridLabel}) — ${stats.score.toLocaleString()} pts | Top: ${top.icon} ${top.name} | ${stats.turns} turns | Chain ×${stats.bestChain} | ${stats.hazardsSealed} sealed`;
   try {
     await navigator.clipboard.writeText(text);
     btnShare.textContent = 'COPIED! ✓';
@@ -704,7 +702,7 @@ window.addEventListener('keydown', (e) => {
   if (mode === 'playing') {
     if (key === 'h' || key === ' ') {
       e.preventDefault();
-      game.useStorehouse();
+      game.useHold();
     } else if (key === 'z' || key === 'u') {
       game.undo();
     } else if (key === 'q') {

@@ -92,6 +92,25 @@ export function addHazardRing(parent: THREE.Object3D, color: number, isNinja = f
   parent.add(disc);
 }
 
+/**
+ * Subtle golden/cyan base aura showing that Landmarks boost adjacent merge points.
+ */
+export function addLandmarkAura(parent: THREE.Object3D, color: number, isGrand = false): void {
+  const outer = isGrand ? 0.72 : 0.66;
+  const inner = isGrand ? 0.59 : 0.55;
+  const geo = new THREE.RingGeometry(inner, outer, 24);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: isGrand ? 0.78 : 0.55,
+    depthWrite: false
+  });
+  const ring = new THREE.Mesh(geo, mat);
+  ring.position.y = 0.035;
+  parent.add(ring);
+}
+
 export function addSuperCrown(parent: THREE.Object3D, heightHint: number): void {
   const gold = 0xfbbf24;
   const trimY = 0.065;
