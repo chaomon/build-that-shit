@@ -1706,7 +1706,7 @@ export class BuildThatShitGame {
     if (p.inspectedFeature) {
       if (p.inspectedFeature === 'water') return '🌊 Koi Pond · Merge beside +35%';
       if (p.inspectedFeature === 'harbor') return '⚓ Harbor Water · Non-buildable';
-      if (p.inspectedFeature === 'crossing') return '🚦 Crossing · Merge beside +40%';
+      if (p.inspectedFeature === 'subway') return '🚇 Shinjuku Station · Merge beside +40%';
       return '🌳 Central Park · Merge beside +25%';
     }
     if (p.mode === 'grant') {

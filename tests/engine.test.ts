@@ -35,7 +35,7 @@ test('all 4 city layouts have exact variable dimensions, shaped feature counts, 
   const expected: Record<CityId, { rows: number; cols: number; playable: number; starter: number }> = {
     kyoto: { rows: 6, cols: 6, playable: 34, starter: 6 },
     hongkong: { rows: 7, cols: 6, playable: 39, starter: 7 },
-    tokyo: { rows: 7, cols: 6, playable: 41, starter: 7 },
+    tokyo: { rows: 7, cols: 6, playable: 40, starter: 7 },
     nyc: { rows: 7, cols: 7, playable: 46, starter: 8 }
   };
 
@@ -148,44 +148,28 @@ test('Hong Kong Vertical Density gives 2.5x Super and allows 3x b8 -> b9 when on
   assert.equal(resB9.merges[0].resultKind, 'b9');
 });
 
-test('Tokyo Neon Overclock scales chains +100%/step and gives +40% beside Shibuya Crossing', () => {
+test('Tokyo Neon Overclock scales chains +100%/step and gives +40% beside Shinjuku Station', () => {
   const engine = new CityPuzzleEngine(() => 0.1, 'tokyo');
-  // Crossing is at (3,2); placing at (3,3) triggers a 3-step chain right next to Crossing!
+  // Station is at (0,2) and (0,3); placing at (1,2) is orthogonally adjacent to (0,2)!
   engine.setBoardForTest(
     [
-      { r: 2, c: 3, kind: 'b1' },
-      { r: 4, c: 3, kind: 'b1' },
-      { r: 3, c: 4, kind: 'b2' },
-      { r: 3, c: 5, kind: 'b2' },
-      { r: 2, c: 4, kind: 'b3' },
-      { r: 2, c: 5, kind: 'b3' }
+      { r: 2, c: 2, kind: 'b1' },
+      { r: 3, c: 2, kind: 'b1' },
+      { r: 1, c: 1, kind: 'b2' },
+      { r: 1, c: 0, kind: 'b2' },
+      { r: 1, c: 3, kind: 'b3' },
+      { r: 1, c: 4, kind: 'b3' }
     ],
     'b1',
     null,
     'tokyo'
   );
-  // Make sure b3s connect to (3,3): put them at (4,2) & (5,2) -> no, (3,1) is Crossing-adjacent, put at (1,3) & (0,3) -> wait use (2,3)&(4,3) for b1, (3,4)&(3,5) for b2, (3,1) is across Crossing.
-  // Easier exact layout at (3,3): b1 at (2,3),(4,3); b2 at (3,4),(4,4); b3 at (2,2)? No orthogonal to (3,3): neighbors of (3,3) are (2,3),(4,3),(3,4),(3,2=crossing).
-  // Put b1 at (4,3),(5,3); b2 at (2,3),(1,3); b3 at (3,4),(3,5)!
-  engine.setBoardForTest(
-    [
-      { r: 4, c: 3, kind: 'b1' },
-      { r: 5, c: 3, kind: 'b1' },
-      { r: 2, c: 3, kind: 'b2' },
-      { r: 1, c: 3, kind: 'b2' },
-      { r: 3, c: 4, kind: 'b3' },
-      { r: 3, c: 5, kind: 'b3' }
-    ],
-    'b1',
-    null,
-    'tokyo'
-  );
-  const res = engine.interact(3, 3);
+  const res = engine.interact(1, 2);
   assert.equal(res.merges.length, 3);
   assert.equal(res.merges[0].points, 28); // 20 * 1.0 * 1.4
   assert.equal(res.merges[1].points, 280); // 100 * 2.0 * 1.4
   assert.equal(res.merges[2].points, 2100); // 500 * 3.0 * 1.4
-  assert.equal(res.merges[2].bonusTag, 'CROSSING +40%');
+  assert.equal(res.merges[2].bonusTag, 'STATION +40%');
 });
 
 test('New York Midtown Grid rewards straight 3+ lines (+35%) and Central Park adjacency (+25%)', () => {

@@ -494,6 +494,20 @@ function buildTokyoSurround(root: THREE.Group, half: number): SurroundUpdater {
     }
   }
 
+  // Lit pedestrian concourse & zebra crosswalk linking the north-edge Shinjuku Subway Station to the avenue
+  const walkLen = roadInner - half + 0.18;
+  const walkZ = -(half + roadInner) / 2;
+  addBgBox(root, 2.72, 0.04, walkLen, 0, baseY + 0.075, walkZ, 0x263554);
+  for (const sx of [-1, 1]) {
+    addBgBox(root, 0.1, 0.05, walkLen, sx * 1.4, baseY + 0.08, walkZ, 0x38bdf8, {
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.65
+    });
+  }
+  for (let k = -3; k <= 3; k++) {
+    addBgBox(root, 0.2, 0.07, roadW - 0.5, k * 0.36, baseY + 0.026, -roadMid, 0x6b84ad);
+  }
+
   // Dual-track elevated Shinkansen viaduct sweeping along the back (north) canyon edge
   // Track A (eastbound): z = railZ + 0.55, Track B (westbound): z = railZ - 0.55 (1.10 apart, car width 0.48 -> zero overlap!)
   const railZ = -roadOuter - 2.65;

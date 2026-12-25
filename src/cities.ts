@@ -102,7 +102,7 @@ export const CITIES: Record<CityId, CityConfig> = {
     badge: '6×7 · Chain +100%',
     gridLabel: '6×7',
     twistTitle: 'Neon Overclock',
-    twistDesc: 'Chains scale +100%/step · Crossing merges +40%',
+    twistDesc: 'Chains scale +100%/step · Station merges +40%',
     skyTop: '#050b1a',
     skyBottom: '#102042',
     fogColor: 0x0b1630,

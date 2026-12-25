@@ -6,7 +6,7 @@ export type TileKind = BuildingKind | 'roamer' | 'jumper' | 'landmark' | 'grand_
 
 export type PieceKind = 'b1' | 'b2' | 'b3' | 'b4' | 'roamer' | 'jumper' | 'blueprint' | 'crane';
 
-export type BoardFeatureKind = 'water' | 'harbor' | 'crossing' | 'park';
+export type BoardFeatureKind = 'water' | 'harbor' | 'subway' | 'park';
 
 export type BoardFeatureCell = {
   r: number;

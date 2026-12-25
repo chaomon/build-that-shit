@@ -245,47 +245,90 @@ function buildFeatureGroup(
       addBox(boat, 1.56, 0.025, 0.72, 0, -0.02, 0, 0x99d1cd, { castShadow: false });
       root.add(boat);
     }
-  } else if (group.kind === 'crossing') {
-    // Tokyo "O" Shibuya Scramble Crossing recessed cleanly inside the inner neon border!
-    addBox(root, spanW + 0.02, 0.9, spanD + 0.02, cx, -0.67, cz, 0x162138, {
+  } else if (group.kind === 'subway') {
+    // Tokyo North-Edge Shinjuku Neon Subway Station opening directly onto the north avenue & Shinkansen!
+    addBox(root, spanW + 0.04, 0.9, spanD + 0.04, cx, -0.67, cz, 0x162138, {
       castShadow: false,
       receiveShadow: true
     });
     const topY = -0.22;
-    // White crosswalk zebra bars
-    for (let i = -2; i <= 2; i++) {
-      addBox(root, 0.1, 0.014, spanD - 0.26, cx + i * 0.2, topY + 0.008, cz, 0xe2e8f0, {
-        emissive: 0x94a3b8,
-        emissiveIntensity: 0.22,
-        castShadow: false
-      });
-    }
-    // Glowing cyan X-scramble diagonals
-    for (const ang of [Math.PI / 4, -Math.PI / 4]) {
-      const diag = addBox(root, 0.11, 0.016, spanD - 0.18, cx, topY + 0.014, cz, 0x38bdf8, {
+
+    // Illuminated descending subway staircase steps leading north into the dark tunnel mouth
+    for (let s = 0; s < 4; s++) {
+      const sz = innerMaxZ - 0.28 - s * 0.22;
+      const sy = topY - s * 0.07;
+      addBox(root, spanW - 0.44, 0.08, 0.22, cx, sy, sz, 0x263554, { castShadow: false });
+      addBox(root, spanW - 0.46, 0.015, 0.04, cx, sy + 0.045, sz + 0.09, 0x38bdf8, {
         emissive: 0x38bdf8,
-        emissiveIntensity: 0.75,
-        castShadow: false
-      });
-      diag.rotation.y = ang;
-    }
-    // 2 diagonally opposite miniature pedestrian traffic signal poles inside the recessed courtyard
-    const offX = spanW / 2 - 0.14;
-    const offZ = spanD / 2 - 0.14;
-    for (const [sx, sz, lightCol] of [
-      [-1, -1, 0x38bdf8],
-      [1, 1, 0xf43f5e]
-    ] as Array<[number, number, number]>) {
-      const px = cx + sx * offX;
-      const pz = cz + sz * offZ;
-      addBox(root, 0.07, 0.85, 0.07, px, topY + 0.425, pz, 0x334155, { castShadow: false });
-      addBox(root, 0.2, 0.16, 0.14, px, topY + 0.76, pz, 0x0f172a, { castShadow: false });
-      addBox(root, 0.12, 0.1, 0.16, px, topY + 0.76, pz, lightCol, {
-        emissive: lightCol,
-        emissiveIntensity: 1.2,
+        emissiveIntensity: 0.72,
         castShadow: false
       });
     }
+    // Dark recessed tunnel portal under the north exit apron
+    addBox(root, spanW - 0.44, 0.28, 0.24, cx, topY - 0.1, outerMinZ + 0.14, 0x090f1d, { castShadow: false });
+
+    // Side pedestrian handrails flanking the stairs
+    for (const sx of [-1, 1]) {
+      const rx = cx + sx * (spanW / 2 - 0.18);
+      addBox(root, 0.06, 0.24, spanD - 0.22, rx, topY + 0.12, cz + 0.06, 0x64748b, { castShadow: false });
+      addBox(root, 0.07, 0.04, spanD - 0.22, rx, topY + 0.25, cz + 0.06, 0x38bdf8, {
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.65,
+        castShadow: false
+      });
+    }
+
+    // Subtle glowing ticket-gate bar at south entry lip
+    addBox(root, spanW - 0.56, 0.05, 0.09, cx, topY + 0.03, innerMaxZ - 0.12, 0xf43f5e, {
+      emissive: 0xf43f5e,
+      emissiveIntensity: 0.78,
+      castShadow: false
+    });
+
+    // Sleek low-profile Tokyo Metro steel & neon canopy (max height +0.58 -> never blocks rear tiles!)
+    for (const sx of [-1, 1]) {
+      const px = cx + sx * (spanW / 2 - 0.18);
+      addBox(root, 0.1, 0.66, 0.1, px, topY + 0.33, innerMaxZ - 0.24, 0x334155, { castShadow: false });
+      addBox(root, 0.1, 0.66, 0.1, px, topY + 0.33, outerMinZ + 0.22, 0x334155, { castShadow: false });
+    }
+    addBox(root, spanW - 0.12, 0.1, spanD - 0.16, cx, topY + 0.68, cz, 0x1e293b, { castShadow: false });
+    // Glowing cyan & magenta neon canopy rim trim
+    addBox(root, spanW - 0.08, 0.045, 0.07, cx, topY + 0.74, innerMaxZ - 0.1, 0x38bdf8, {
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.05,
+      castShadow: false
+    });
+    addBox(root, spanW - 0.08, 0.045, 0.07, cx, topY + 0.74, outerMinZ + 0.1, 0xf43f5e, {
+      emissive: 0xf43f5e,
+      emissiveIntensity: 1.05,
+      castShadow: false
+    });
+
+    // Iconic glowing Shinjuku Metro sign totem along the south rim of the station canopy
+    addBox(root, 0.96, 0.22, 0.12, cx, topY + 0.84, innerMaxZ - 0.14, 0x0f172a, { castShadow: false });
+    addBox(root, 0.72, 0.1, 0.14, cx, topY + 0.84, innerMaxZ - 0.14, 0x38bdf8, {
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.25,
+      castShadow: false
+    });
+    addBox(root, 0.16, 0.16, 0.16, cx - 0.44, topY + 0.84, innerMaxZ - 0.14, 0xf43f5e, {
+      emissive: 0xf43f5e,
+      emissiveIntensity: 1.15,
+      castShadow: false
+    });
+
+    // North exit ramp/apron connecting seamlessly across outerMinZ down toward North Shinjuku Avenue!
+    addBox(root, spanW - 0.12, 0.12, 0.48, cx, -0.78, outerMinZ - 0.22, 0x263554, { castShadow: false });
+    addBox(root, 0.08, 0.04, 0.48, cx - spanW / 2 + 0.1, -0.71, outerMinZ - 0.22, 0x38bdf8, {
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.7,
+      castShadow: false
+    });
+    addBox(root, 0.08, 0.04, 0.48, cx + spanW / 2 - 0.1, -0.71, outerMinZ - 0.22, 0x38bdf8, {
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.7,
+      castShadow: false
+    });
   } else {
     // NYC "O" Central Park recessed cleanly inside the Midtown stone/amber inner border!
     const topY = -0.18;

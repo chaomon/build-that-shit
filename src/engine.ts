@@ -54,9 +54,12 @@ export const CITY_LAYOUTS: Record<CityId, CityBoardLayout> = {
     rows: 7,
     cols: 6,
     twist: 'tokyo_overclock',
-    twistDesc: 'Chains scale +100%/step · Crossing merges +40%',
+    twistDesc: 'Chains scale +100%/step · Station merges +40%',
     twistTitle: 'Neon Overclock',
-    features: [{ r: 3, c: 2, kind: 'crossing' }]
+    features: [
+      { r: 0, c: 2, kind: 'subway' },
+      { r: 0, c: 3, kind: 'subway' }
+    ]
   },
   nyc: {
     cityId: 'nyc',
@@ -1267,10 +1270,10 @@ export class CityPuzzleEngine {
         tags.push('ZEN +35%');
       }
     } else if (this.layout.twist === 'tokyo_overclock') {
-      const nearCrossing = ORTHO_DIRS.some((d) => this.getFeatureAt(r + d.r, c + d.c) === 'crossing');
-      if (nearCrossing) {
+      const nearStation = ORTHO_DIRS.some((d) => this.getFeatureAt(r + d.r, c + d.c) === 'subway');
+      if (nearStation) {
         mult *= 1.4;
-        tags.push('CROSSING +40%');
+        tags.push('STATION +40%');
       }
     } else if (this.layout.twist === 'nyc_avenue') {
       if (group.length >= 3) {
