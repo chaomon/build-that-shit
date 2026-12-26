@@ -202,7 +202,7 @@ export class TownAudio {
     }
   }
 
-  public playBearMove(): void {
+  public playRoamerMove(): void {
     const ac = this.ctx;
     if (!this.enabled || !ac || ac.state !== 'running') return;
     const t = ac.currentTime;
@@ -219,7 +219,7 @@ export class TownAudio {
     osc.stop(t + 0.09);
   }
 
-  public playNinjaWarp(): void {
+  public playJumperWarp(): void {
     const ac = this.ctx;
     if (!this.enabled || !ac || ac.state !== 'running') return;
     const t = ac.currentTime;
@@ -247,7 +247,7 @@ export class TownAudio {
     }
   }
 
-  public playBot(): void {
+  public playCrane(): void {
     const ac = this.unlock();
     if (!ac) return;
     const t = ac.currentTime;
@@ -280,7 +280,7 @@ export class TownAudio {
     src.stop(t + 0.12);
   }
 
-  public playChest(isBig: boolean): void {
+  public playGrant(isBig: boolean): void {
     const ac = this.unlock();
     if (!ac) return;
     const t = ac.currentTime;
@@ -290,7 +290,7 @@ export class TownAudio {
     }
   }
 
-  public playStore(): void {
+  public playHold(): void {
     const ac = this.unlock();
     if (!ac) return;
     const t = ac.currentTime;

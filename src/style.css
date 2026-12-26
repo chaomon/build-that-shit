@@ -720,18 +720,6 @@ html, body, #app {
 
 .eyebrow.danger { color: #fb7185; }
 
-.version-pill {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.16);
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  color: #fde68a;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: none;
-}
-
 .game-title {
   font-size: clamp(30px, 7.2vw, 48px);
   font-weight: 900;
@@ -1292,22 +1280,6 @@ html, body, #app {
   color: #e0f2fe;
 }
 
-.storehouse-badge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(56, 189, 248, 0.65);
-  color: #bae6fd;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  pointer-events: none;
-}
-
 .drag-nudge-badge {
   position: absolute;
   top: 0;
@@ -1390,7 +1362,7 @@ html, body, #app {
 }
 
 @media (pointer: coarse) {
-  .kbd-mini, .subtle-legend {
+  .kbd-mini {
     display: none !important;
   }
 }

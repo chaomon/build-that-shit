@@ -98,7 +98,7 @@ const btnCityNext = document.getElementById('btn-city-next')!;
 const btnStart = document.getElementById('btn-start')!;
 const btnNewRun = document.getElementById('btn-new-run')!;
 const currentPieceCard = document.getElementById('current-piece-card')!;
-const btnStorehouse = document.getElementById('btn-storehouse')!;
+const btnHold = document.getElementById('btn-hold')!;
 const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
 const btnRotate = document.getElementById('btn-rotate')!;
 const btnGuide = document.getElementById('btn-guide')!;
@@ -317,21 +317,21 @@ function renderDockPieces(
     curEvo.innerHTML = `<span class="evo-action is-tool">Move tile or seal</span>`;
   }
 
-  btnStorehouse.classList.toggle('is-empty', !held);
-  btnStorehouse.classList.toggle('is-locked', carry !== null);
+  btnHold.classList.toggle('is-empty', !held);
+  btnHold.classList.toggle('is-locked', carry !== null);
   heldIcon.innerHTML = renderPieceVoxelSvg(held, city, 28);
   heldLabel.textContent = hoveringHold ? 'DROP' : held ? 'HOLD' : 'ADD';
 
   if (carry) {
-    btnStorehouse.title = 'Place carried tile before swapping Hold';
-    btnStorehouse.setAttribute('aria-label', 'Hold Slot locked while carrying a tile');
+    btnHold.title = 'Place carried tile before swapping Hold';
+    btnHold.setAttribute('aria-label', 'Hold Slot locked while carrying a tile');
   } else if (held) {
     const hName = city.tiles[held].name;
-    btnStorehouse.title = `Hold Slot: ${hName} — Tap or drag to swap (H)`;
-    btnStorehouse.setAttribute('aria-label', `Swap with held ${hName}`);
+    btnHold.title = `Hold Slot: ${hName} — Tap or drag to swap (H)`;
+    btnHold.setAttribute('aria-label', `Swap with held ${hName}`);
   } else {
-    btnStorehouse.title = 'Empty Hold Slot — Tap or drag piece here (H)';
-    btnStorehouse.setAttribute('aria-label', 'Store current piece in Hold Slot');
+    btnHold.title = 'Empty Hold Slot — Tap or drag piece here (H)';
+    btnHold.setAttribute('aria-label', 'Store current piece in Hold Slot');
   }
 }
 
@@ -743,14 +743,14 @@ function toggleSound(): void {
 }
 
 function triggerHoldPulse(): void {
-  for (const el of [btnStorehouse, currentPieceCard]) {
+  for (const el of [btnHold, currentPieceCard]) {
     el.classList.remove('just-swapped');
     void el.offsetWidth;
     el.classList.add('just-swapped');
   }
 }
 
-game.setHoldDropTarget(btnStorehouse, triggerHoldPulse);
+game.setHoldDropTarget(btnHold, triggerHoldPulse);
 
 // Event Listeners
 btnCityPrev.addEventListener('click', () => selectCityByIndex(selectedCityIndex - 1));
@@ -780,7 +780,7 @@ titleScreenEl.addEventListener('pointerup', (e) => {
 titleScreenEl.addEventListener('pointercancel', () => {
   titleSwipeStart = null;
 });
-btnStorehouse.addEventListener('click', () => game.useHold());
+btnHold.addEventListener('click', () => game.useHold());
 btnUndo.addEventListener('click', () => game.undo());
 btnRotate.addEventListener('click', () => game.rotateCamera(1));
 btnPauseRotate.addEventListener('click', () => game.rotateCamera(1));

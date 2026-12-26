@@ -352,10 +352,17 @@ test('HUD Hold, Undo, serialize/hydrate v2, and Daily Challenge work cleanly', (
   const std = new CityPuzzleEngine(1, 'kyoto');
   std.useRandomRng();
   std.reset(true, undefined, 'kyoto');
-  std.interact(4, 4);
+  let target: { r: number; c: number } | null = null;
+  for (let r = 0; r < 6 && !target; r++) {
+    for (let c = 0; c < 6 && !target; c++) {
+      if (std.previewPlacement(r, c).valid) target = { r, c };
+    }
+  }
+  assert.ok(target, 'expected at least one valid empty tile on starter board');
+  std.interact(target.r, target.c);
   const dealt = std.getCurrentPiece();
   assert.equal(std.undo(), true);
-  std.interact(4, 4);
+  std.interact(target.r, target.c);
   assert.equal(std.getCurrentPiece(), dealt);
 
   assert.deepEqual(getDailyChallengeConfig('2026-12-25'), getDailyChallengeConfig('2026-12-25'));

@@ -62,15 +62,15 @@ export function addContactShadow(parent: THREE.Object3D, scale = 1.0): void {
 /**
  * Distinct glowing ground ring so enemies immediately stand out against buildings.
  */
-export function addHazardRing(parent: THREE.Object3D, color: number, isNinja = false): void {
-  const outerR = isNinja ? 0.64 : 0.62;
-  const innerR = isNinja ? 0.48 : 0.46;
+export function addHazardRing(parent: THREE.Object3D, color: number, isJumper = false): void {
+  const outerR = isJumper ? 0.64 : 0.62;
+  const innerR = isJumper ? 0.48 : 0.46;
   const geo = new THREE.RingGeometry(innerR, outerR, 24);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
     color,
     transparent: true,
-    opacity: isNinja ? 0.88 : 0.82,
+    opacity: isJumper ? 0.88 : 0.82,
     depthWrite: false
   });
   const mesh = new THREE.Mesh(geo, mat);

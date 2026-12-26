@@ -177,18 +177,6 @@ export type CityConfig = {
   tiles: Record<TileKind | 'blueprint' | 'crane', TileThemeMeta>;
 };
 
-export type EngineSnapshot = {
-  cityId: CityId;
-  rows: number;
-  cols: number;
-  board: BoardCell[][];
-  currentPiece: PieceKind;
-  heldPiece: PieceKind | null;
-  craneCarry: CraneCarry | null;
-  stats: RunStats;
-  gameOver: boolean;
-};
-
 export type SerializedEngineState = {
   version: 2;
   cityId: CityId;

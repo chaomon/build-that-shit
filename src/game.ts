@@ -21,7 +21,7 @@ import {
   createDioramaBase,
   createTileMesh,
   type SurroundUpdater
-} from './voxels';
+} from './voxel-art';
 
 const TILE_PITCH = 1.65;
 const BASE_CAMERA_ANGLE = Math.PI / 2;
@@ -75,7 +75,7 @@ type HopAnim = {
   to: THREE.Vector3;
   age: number;
   duration: number;
-  isNinja: boolean;
+  isJumper: boolean;
 };
 
 export type GameCallbacks = {
@@ -309,10 +309,6 @@ export class TriopolisGame {
     return this.engine.getHeldPiece();
   }
 
-  public isCraneCarrying(): boolean {
-    return this.engine.getCraneCarry() !== null;
-  }
-
   public getCraneCarry(): CraneCarry | null {
     return this.engine.getCraneCarry();
   }
@@ -357,7 +353,7 @@ export class TriopolisGame {
       this.audio.playInvalid();
       return false;
     }
-    this.audio.playStore();
+    this.audio.playHold();
     this.isDragging = false;
     this.dragPointerId = null;
     this.clearGhost();
@@ -509,7 +505,7 @@ export class TriopolisGame {
       this.audio.playInvalid();
       return;
     }
-    this.audio.playStore();
+    this.audio.playHold();
     this.isDragging = false;
     this.dragPointerId = null;
     this.setHoveringHold(false);
@@ -1146,7 +1142,7 @@ export class TriopolisGame {
     }
 
     if (res.action === 'crane_pick' || res.action === 'crane_cancel') {
-      this.audio.playStore();
+      this.audio.playHold();
       this.syncBoardMeshesInstant();
       this.clearGhost();
       const wp = this.coordToWorld(r, c);
@@ -1158,7 +1154,7 @@ export class TriopolisGame {
 
     if (res.action === 'grant' && res.grantCollected && res.at) {
       const isBig = res.grantCollected.isSuper;
-      this.audio.playChest(isBig);
+      this.audio.playGrant(isBig);
       const wp = this.coordToWorld(res.at.r, res.at.c);
       this.spawnBurst(wp.x, 0.7, wp.z, 0xfacc15, isBig ? 26 : 16);
       this.spawnFloatingLabel(
@@ -1266,7 +1262,7 @@ export class TriopolisGame {
 
   private playTurnAudio(res: TurnResult): void {
     if (res.action === 'crane_seal' || res.action === 'crane_demolish') {
-      this.audio.playBot();
+      this.audio.playCrane();
     } else if (res.merges.length === 0) {
       this.audio.playPlace(res.placedKind ? tierIndex(res.placedKind) : 0);
     }
@@ -1279,9 +1275,9 @@ export class TriopolisGame {
       this.audio.playTrap(res.trappedHazards.length);
     } else if (res.hazardMoves.length > 0) {
       if (res.hazardMoves.some((m) => m.kind === 'jumper')) {
-        this.audio.playNinjaWarp();
+        this.audio.playJumperWarp();
       } else {
-        this.audio.playBearMove();
+        this.audio.playRoamerMove();
       }
     }
     if (res.landmarkMerges.length > 0) {
@@ -1360,7 +1356,7 @@ export class TriopolisGame {
             to: pos.clone(),
             age: 0,
             duration: bm.kind === 'jumper' ? 0.24 : 0.2,
-            isNinja: bm.kind === 'jumper'
+            isJumper: bm.kind === 'jumper'
           });
         } else {
           existing.group.position.copy(pos);
@@ -1642,12 +1638,12 @@ export class TriopolisGame {
       }
     }
 
-    // Bear hop & Ninja warp animations
+    // Roamer hop & Jumper warp animations
     for (let i = this.hopAnims.length - 1; i >= 0; i--) {
       const h = this.hopAnims[i];
       h.age += dt;
       const t = Math.min(1, h.age / h.duration);
-      if (h.isNinja) {
+      if (h.isJumper) {
         if (t < 0.5) {
           h.mesh.position.copy(h.from);
           h.mesh.scale.setScalar(Math.max(0.05, 1 - t * 2));

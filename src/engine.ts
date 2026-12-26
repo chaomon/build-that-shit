@@ -6,7 +6,6 @@ import type {
   CityId,
   Coord,
   CraneCarry,
-  EngineSnapshot,
   HazardMove,
   MergeStep,
   PieceKind,
@@ -531,20 +530,6 @@ export class CityPuzzleEngine {
 
   public isGameOver(): boolean {
     return this.gameOver;
-  }
-
-  public getState(): EngineSnapshot {
-    return {
-      cityId: this.cityId,
-      rows: this.layout.rows,
-      cols: this.layout.cols,
-      board: this.getBoard(),
-      currentPiece: this.currentPiece,
-      heldPiece: this.heldPiece,
-      craneCarry: this.getCraneCarry(),
-      stats: this.getStats(),
-      gameOver: this.gameOver
-    };
   }
 
   public setBoardForTest(
