@@ -19,12 +19,10 @@ import type {
   PlayerProfile,
   PreviewInfo,
   RunStats,
-  SerializedEngineState,
-  TileKind
+  SerializedEngineState
 } from './types';
 
 const BUILDING_ORDER: BuildingKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9'];
-const CODEX_KEYS: TileKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'roamer', 'jumper'];
 const PROFILE_KEY = 'triopolis_profile_v1';
 const LEGACY_PROFILE_KEY = 'bts_profile_v1';
 const CITY_TWIST_SHORT: Record<CityId, string> = {
@@ -77,7 +75,6 @@ const calloutSub = document.getElementById('callout-sub')!;
 const citySlideEl = document.getElementById('city-slide')!;
 const cityDotsEl = document.getElementById('city-dots')!;
 const btnDaily = document.getElementById('btn-daily')!;
-const btnTitleCodex = document.getElementById('btn-title-codex')!;
 const dailyBadgeEl = document.getElementById('daily-badge')!;
 const guideEyebrowEl = document.getElementById('guide-eyebrow')!;
 const guideContentEl = document.getElementById('guide-content')!;
@@ -132,7 +129,6 @@ function loadProfile(): PlayerProfile {
   const base: PlayerProfile = {
     bestByCity: { kyoto: 0, tokyo: 0, hongkong: 0, nyc: 0 },
     maxBuildingByCity: { kyoto: null, tokyo: null, hongkong: null, nyc: null },
-    discoveredByCity: { kyoto: [], tokyo: [], hongkong: [], nyc: [] },
     dailyBest: {}
   };
   try {
@@ -149,9 +145,6 @@ function loadProfile(): PlayerProfile {
     for (const cid of CITY_ORDER) {
       base.bestByCity[cid] = Math.max(base.bestByCity[cid], parsed.bestByCity?.[cid] || 0);
       base.maxBuildingByCity[cid] = parsed.maxBuildingByCity?.[cid] ?? null;
-      base.discoveredByCity[cid] = Array.isArray(parsed.discoveredByCity?.[cid])
-        ? [...new Set(parsed.discoveredByCity![cid])]
-        : [];
     }
     if (parsed.dailyBest && typeof parsed.dailyBest === 'object') {
       base.dailyBest = { ...parsed.dailyBest };
@@ -240,26 +233,10 @@ function medalForBuilding(b: BuildingKind | null): string {
   return '';
 }
 
-function recordDiscovery(cityId: CityId, kinds: TileKind[], highest: BuildingKind): void {
-  let dirty = false;
-  const set = new Set(profile.discoveredByCity[cityId]);
-  for (const k of kinds) {
-    if (CODEX_KEYS.includes(k) && !set.has(k)) {
-      set.add(k);
-      dirty = true;
-    }
-  }
-  if (!set.has(highest)) {
-    set.add(highest);
-    dirty = true;
-  }
+function recordHighestBuilding(cityId: CityId, highest: BuildingKind): void {
   const prevMax = profile.maxBuildingByCity[cityId];
   if (!prevMax || BUILDING_ORDER.indexOf(highest) > BUILDING_ORDER.indexOf(prevMax)) {
     profile.maxBuildingByCity[cityId] = highest;
-    dirty = true;
-  }
-  if (dirty) {
-    profile.discoveredByCity[cityId] = [...set];
     saveProfile();
   }
 }
@@ -466,19 +443,12 @@ function renderPreview(preview: PreviewInfo | null, coord: Coord | null, city: C
 }
 
 function renderGuideModal(city: CityConfig): void {
-  const discovered = new Set(profile.discoveredByCity[city.id]);
-  const discCount = CODEX_KEYS.filter((k) => discovered.has(k)).length;
-  guideEyebrowEl.textContent = `${city.name.toUpperCase()} (${city.gridLabel}) · ${discCount} / ${CODEX_KEYS.length} DISCOVERED`;
+  guideEyebrowEl.textContent = `${city.name.toUpperCase()} (${city.gridLabel}) · GUIDE`;
 
   const chips = BUILDING_ORDER.map((k, i) => {
     const m = city.tiles[k];
-    const isFound = discovered.has(k) || i < 4;
     const note = i === 7 ? (city.id === 'hongkong' ? ' (3★→9)' : ' (4→9)') : i === 8 ? ' (Max)' : '';
-    if (!isFound) {
-      return `<span class="guide-chip locked"><span class="guide-chip-dot" style="background:#475569"></span>🔒 Tier ${i + 1}${note}</span>`;
-    }
-    const check = discovered.has(k) ? ' <span class="codex-ok">✓</span>' : '';
-    return `<span class="guide-chip"><span class="guide-chip-dot" style="background:${m.swatch}"></span>${m.icon} ${m.shortName}${note}${check}</span>`;
+    return `<span class="guide-chip"><span class="guide-chip-dot" style="background:${m.swatch}"></span>${m.icon} ${m.shortName}${note}</span>`;
   }).join('');
 
   const mKeys = ['roamer', 'landmark', 'grand_landmark'] as const;
@@ -527,7 +497,6 @@ function renderCityCarousel(): void {
   const c = CITIES[selectedCity];
   const best = profile.bestByCity[selectedCity];
   const medal = medalForBuilding(profile.maxBuildingByCity[selectedCity]);
-  const discCount = CODEX_KEYS.filter((k) => profile.discoveredByCity[selectedCity].includes(k)).length;
   const saved = loadSavedRun('classic', selectedCity);
 
   titleScreenEl.dataset.city = c.id;
@@ -557,8 +526,6 @@ function renderCityCarousel(): void {
       </div>
     </div>
   `;
-
-  btnTitleCodex.textContent = `Codex ${discCount}/${CODEX_KEYS.length}`;
 
   cityDotsEl.innerHTML = CITY_ORDER.map(
     (id, i) =>
@@ -647,7 +614,7 @@ const game = new TriopolisGame(viewportEl, worldOverlayEl, {
         profile.bestByCity[city.id] = stats.score;
         saveProfile();
       }
-      recordDiscovery(city.id, game.getBoardDiscoveredKinds(), stats.highestBuilding);
+      recordHighestBuilding(city.id, stats.highestBuilding);
       persistRun(activeRunMode, city.id, game.serializeState());
     }
 
@@ -669,7 +636,7 @@ const game = new TriopolisGame(viewportEl, worldOverlayEl, {
     } else if (stats.score > profile.bestByCity[city.id]) {
       profile.bestByCity[city.id] = stats.score;
     }
-    recordDiscovery(city.id, game.getBoardDiscoveredKinds(), stats.highestBuilding);
+    recordHighestBuilding(city.id, stats.highestBuilding);
     saveProfile();
 
     goEyebrow.textContent = activeRunMode === 'daily'
@@ -788,7 +755,6 @@ game.setHoldDropTarget(btnStorehouse, triggerHoldPulse);
 // Event Listeners
 btnCityPrev.addEventListener('click', () => selectCityByIndex(selectedCityIndex - 1));
 btnCityNext.addEventListener('click', () => selectCityByIndex(selectedCityIndex + 1));
-btnTitleCodex.addEventListener('click', () => toggleGuide(true));
 btnStart.addEventListener('click', () => launchGame('classic', false));
 btnNewRun.addEventListener('click', () => launchGame('classic', true));
 btnDaily.addEventListener('click', () => launchGame('daily', false));

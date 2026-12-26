@@ -351,18 +351,6 @@ export class TriopolisGame {
     return this.engine.serialize();
   }
 
-  public getBoardDiscoveredKinds(): TileKind[] {
-    const out = new Set<TileKind>();
-    const board = this.engine.getBoard();
-    for (let r = 0; r < this.layout.rows; r++) {
-      for (let c = 0; c < this.layout.cols; c++) {
-        const cell = board[r]?.[c];
-        if (cell) out.add(cell.kind);
-      }
-    }
-    return [...out];
-  }
-
   public undo(): boolean {
     if (this.mode !== 'playing') return false;
     if (!this.engine.undo()) {

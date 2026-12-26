@@ -921,13 +921,6 @@ html, body, #app {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.title-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
 .city-dots {
   display: flex;
   justify-content: center;
@@ -952,25 +945,6 @@ html, body, #app {
 .city-dot.active {
   width: 22px;
   background: var(--city-accent);
-}
-
-.title-codex-pill {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--pod-border-soft);
-  background: var(--pod-bg-soft);
-  color: var(--pod-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  transition: border-color 0.15s ease, color 0.15s ease;
-}
-
-.title-codex-pill:hover {
-  border-color: var(--city-accent);
-  color: var(--pod-fg);
 }
 
 .title-action-row {
@@ -1279,17 +1253,6 @@ html, body, #app {
   color: #fef08a;
   font-size: 13px;
   font-weight: 800;
-}
-
-.guide-chip.locked {
-  opacity: 0.62;
-  color: #94a3b8;
-  border-style: dashed;
-}
-
-.codex-ok {
-  color: #34d399;
-  font-weight: 900;
 }
 
 /* --- v0.2 On-Board Floating Pills, Hold Badge, Daily CTA, Undo, View Town --- */

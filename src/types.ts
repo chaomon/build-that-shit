@@ -207,6 +207,5 @@ export type SerializedEngineState = {
 export type PlayerProfile = {
   bestByCity: Record<CityId, number>;
   maxBuildingByCity: Record<CityId, BuildingKind | null>;
-  discoveredByCity: Record<CityId, string[]>;
   dailyBest: Record<string, number>;
 };
