@@ -7,6 +7,7 @@ import type {
   CityConfig,
   CityId,
   Coord,
+  CraneCarry,
   PieceKind,
   PreviewInfo,
   RunStats,
@@ -100,7 +101,7 @@ function tierIndex(kind: TileKind): number {
   return idx >= 0 ? idx : 0;
 }
 
-export class BuildThatShitGame {
+export class TriopolisGame {
   private container: HTMLElement;
   private overlayEl: HTMLElement;
   private callbacks: GameCallbacks;
@@ -307,15 +308,19 @@ export class BuildThatShitGame {
     return this.engine.getCraneCarry() !== null;
   }
 
+  public getCraneCarry(): CraneCarry | null {
+    return this.engine.getCraneCarry();
+  }
+
   private isPointOverHold(clientX: number, clientY: number): boolean {
     if (!this.holdDropEl || this.engine.getCraneCarry() !== null) return false;
     const rect = this.holdDropEl.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return false;
     return (
-      clientX >= rect.left - 10 &&
-      clientX <= rect.right + 10 &&
-      clientY >= rect.top - 18 &&
-      clientY <= rect.bottom + 14
+      clientX >= rect.left - 18 &&
+      clientX <= rect.right + 18 &&
+      clientY >= rect.top - 22 &&
+      clientY <= rect.bottom + 18
     );
   }
 

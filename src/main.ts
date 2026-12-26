@@ -1,8 +1,13 @@
 import './style.css';
 import pkg from '../package.json';
 import { CITIES, CITY_ORDER } from './cities';
-import { getDailyChallengeConfig } from './engine';
-import { BuildThatShitGame } from './game';
+import { getCityLayout, getDailyChallengeConfig } from './engine';
+import { TriopolisGame } from './game';
+import {
+  renderCityLandmarkSvg,
+  renderCityShapeMiniMapSvg,
+  renderPieceVoxelSvg
+} from './voxel-icons';
 import type {
   BuildingKind,
   CityConfig,
@@ -19,7 +24,20 @@ import type {
 
 const BUILDING_ORDER: BuildingKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9'];
 const CODEX_KEYS: TileKind[] = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'roamer', 'jumper'];
-const PROFILE_KEY = 'bts_profile_v1';
+const PROFILE_KEY = 'triopolis_profile_v1';
+const LEGACY_PROFILE_KEY = 'bts_profile_v1';
+const CITY_TWIST_SHORT: Record<CityId, string> = {
+  kyoto: 'Pond +35%',
+  hongkong: 'Super 2.5×',
+  tokyo: 'Stn +40%',
+  nyc: 'Grid +35%'
+};
+const CITY_ACCENT_DEEP: Record<CityId, string> = {
+  kyoto: '#b8472b',
+  hongkong: '#991b1b',
+  tokyo: '#be123c',
+  nyc: '#92400e'
+};
 
 const viewportEl = document.getElementById('viewport')!;
 const worldOverlayEl = document.getElementById('world-overlay')!;
@@ -39,18 +57,17 @@ const hudBest = document.getElementById('hud-best')!;
 const hudScore = document.getElementById('hud-score')!;
 const hudTopTier = document.getElementById('hud-top-tier')!;
 
-const curSwatch = document.getElementById('cur-swatch')!;
 const curIcon = document.getElementById('cur-icon')!;
 const curName = document.getElementById('cur-name')!;
-const curRole = document.getElementById('cur-role')!;
+const curTier = document.getElementById('cur-tier')!;
+const curEvo = document.getElementById('cur-evo')!;
 
-const heldSwatch = document.getElementById('held-swatch')!;
 const heldIcon = document.getElementById('held-icon')!;
-const heldName = document.getElementById('held-name')!;
-const heldRole = document.getElementById('held-role')!;
+const heldLabel = document.getElementById('held-label')!;
 
 const previewBar = document.getElementById('preview-bar')!;
 const previewText = document.getElementById('preview-text')!;
+const previewBadge = document.getElementById('preview-badge')!;
 
 const calloutEl = document.getElementById('callout')!;
 const calloutMain = document.getElementById('callout-main')!;
@@ -59,8 +76,8 @@ const calloutSub = document.getElementById('callout-sub')!;
 const citySlideEl = document.getElementById('city-slide')!;
 const cityDotsEl = document.getElementById('city-dots')!;
 const btnDaily = document.getElementById('btn-daily')!;
-const dailyLabelEl = document.getElementById('daily-label')!;
-const dailyBestEl = document.getElementById('daily-best')!;
+const btnTitleCodex = document.getElementById('btn-title-codex')!;
+const dailyBadgeEl = document.getElementById('daily-badge')!;
 const guideEyebrowEl = document.getElementById('guide-eyebrow')!;
 const guideContentEl = document.getElementById('guide-content')!;
 
@@ -124,8 +141,10 @@ function loadProfile(): PlayerProfile {
       if (legacy > base.bestByCity[cid]) base.bestByCity[cid] = legacy;
     }
     const raw = localStorage.getItem(PROFILE_KEY);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const legacyRaw = raw ? null : localStorage.getItem(LEGACY_PROFILE_KEY);
+    const sourceRaw = raw ?? legacyRaw;
+    if (!sourceRaw) return base;
+    const parsed = JSON.parse(sourceRaw) as Partial<PlayerProfile>;
     for (const cid of CITY_ORDER) {
       base.bestByCity[cid] = Math.max(base.bestByCity[cid], parsed.bestByCity?.[cid] || 0);
       base.maxBuildingByCity[cid] = parsed.maxBuildingByCity?.[cid] ?? null;
@@ -135,6 +154,9 @@ function loadProfile(): PlayerProfile {
     }
     if (parsed.dailyBest && typeof parsed.dailyBest === 'object') {
       base.dailyBest = { ...parsed.dailyBest };
+    }
+    if (!raw && legacyRaw) {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(base));
     }
   } catch {
     // Ignore storage errors
@@ -154,16 +176,30 @@ function saveProfile(): void {
 
 function saveKeyFor(mode: GameModeType, cityId: CityId): string {
   return mode === 'daily'
+    ? `triopolis_daily_save_${getDailyChallengeConfig().dateKey}`
+    : `triopolis_save_${cityId}`;
+}
+
+function legacySaveKeyFor(mode: GameModeType, cityId: CityId): string {
+  return mode === 'daily'
     ? `bts_daily_save_${getDailyChallengeConfig().dateKey}`
     : `bts_save_${cityId}`;
 }
 
 function loadSavedRun(mode: GameModeType, cityId: CityId): SerializedEngineState | null {
   try {
-    const raw = localStorage.getItem(saveKeyFor(mode, cityId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SerializedEngineState;
+    const key = saveKeyFor(mode, cityId);
+    const legacyKey = legacySaveKeyFor(mode, cityId);
+    const raw = localStorage.getItem(key);
+    const legacyRaw = raw ? null : localStorage.getItem(legacyKey);
+    const sourceRaw = raw ?? legacyRaw;
+    if (!sourceRaw) return null;
+    const parsed = JSON.parse(sourceRaw) as SerializedEngineState;
     if (parsed && parsed.version === 2 && parsed.cityId === cityId && !parsed.gameOver && Array.isArray(parsed.board)) {
+      if (!raw && legacyRaw) {
+        localStorage.setItem(key, legacyRaw);
+        localStorage.removeItem(legacyKey);
+      }
       return parsed;
     }
   } catch {
@@ -176,6 +212,7 @@ function persistRun(mode: GameModeType, cityId: CityId, state: SerializedEngineS
   try {
     if (state.gameOver) {
       localStorage.removeItem(saveKeyFor(mode, cityId));
+      localStorage.removeItem(legacySaveKeyFor(mode, cityId));
     } else if (state.stats.turns > 0) {
       localStorage.setItem(saveKeyFor(mode, cityId), JSON.stringify(state));
     }
@@ -187,6 +224,7 @@ function persistRun(mode: GameModeType, cityId: CityId, state: SerializedEngineS
 function clearSavedRun(mode: GameModeType, cityId: CityId): void {
   try {
     localStorage.removeItem(saveKeyFor(mode, cityId));
+    localStorage.removeItem(legacySaveKeyFor(mode, cityId));
   } catch {
     // Ignore storage errors
   }
@@ -240,83 +278,169 @@ function showCallout(
 }
 
 function renderDockPieces(current: PieceKind, held: PieceKind | null, city: CityConfig): void {
-  const cMeta = city.tiles[current];
-  curSwatch.style.background = cMeta.swatch;
-  curIcon.textContent = cMeta.icon;
-  curName.textContent = cMeta.name;
-  curRole.textContent = cMeta.role;
+  playDockEl.dataset.city = city.id;
+  playDockEl.dataset.night = city.isNight ? '1' : '0';
 
-  if (held) {
-    const hMeta = city.tiles[held];
-    heldSwatch.classList.remove('empty');
-    btnStorehouse.classList.remove('is-empty');
-    heldSwatch.style.background = hMeta.swatch;
-    heldIcon.textContent = hMeta.icon;
-    heldName.textContent = hMeta.name;
-    heldRole.textContent = 'Tap or drag to swap';
+  const carry = game.getCraneCarry();
+  let category: 'building' | 'hazard' | 'tool' = 'building';
+  let ring = city.accentHex;
+  if (carry) {
+    category = 'tool';
+    ring = '#0ea5e9';
+  } else if (current === 'roamer' || current === 'jumper') {
+    category = 'hazard';
+    ring = '#ef4444';
+  } else if (current === 'blueprint' || current === 'crane') {
+    category = 'tool';
+    ring = '#0ea5e9';
+  }
+
+  playDockEl.style.setProperty('--pod-ring', ring);
+  currentPieceCard.classList.toggle('is-hazard', category === 'hazard');
+
+  curIcon.innerHTML = renderPieceVoxelSvg(carry ? carry.kind : current, city, 42);
+
+  if (carry) {
+    curName.textContent = `Carrying ${city.tiles[carry.kind].shortName}`;
+    curTier.textContent = 'CARRY';
+    curEvo.innerHTML = `<span class="evo-action is-tool">Drop empty · Tap origin cancel</span>`;
+  } else if (BUILDING_ORDER.includes(current as BuildingKind)) {
+    const idx = BUILDING_ORDER.indexOf(current as BuildingKind);
+    const nextKind = BUILDING_ORDER[idx + 1];
+    curName.textContent = city.tiles[current].name;
+    curTier.textContent = `T${idx + 1}`;
+    if (nextKind) {
+      curEvo.innerHTML =
+        `<span class="evo-arrow">×3→</span>` +
+        `<span class="evo-next-voxel">${renderPieceVoxelSvg(nextKind, city, 20)}</span>` +
+        `<span class="evo-next-name">${city.tiles[nextKind].shortName}</span>`;
+    } else {
+      curEvo.innerHTML = `<span class="evo-action">Pinnacle Tier</span>`;
+    }
+  } else if (current === 'roamer' || current === 'jumper') {
+    curName.textContent = city.tiles[current].name;
+    curTier.textContent = 'HAZARD';
+    curEvo.innerHTML =
+      `<span class="evo-action is-hazard">Trap →</span>` +
+      `<span class="evo-next-voxel">${renderPieceVoxelSvg('landmark', city, 20)}</span>` +
+      `<span class="evo-next-name">${city.tiles.landmark.shortName}</span>`;
+  } else if (current === 'blueprint') {
+    curName.textContent = city.tiles.blueprint.name;
+    curTier.textContent = 'TOOL';
+    curEvo.innerHTML = `<span class="evo-action is-tool">Wildcard or +1 Tier</span>`;
   } else {
-    heldSwatch.classList.add('empty');
-    btnStorehouse.classList.add('is-empty');
-    heldSwatch.style.background = '';
-    heldIcon.textContent = '📦';
-    heldName.textContent = 'Hold Piece';
-    heldRole.textContent = 'Tap or drag here';
+    curName.textContent = city.tiles.crane.name;
+    curTier.textContent = 'TOOL';
+    curEvo.innerHTML = `<span class="evo-action is-tool">Move tile or seal</span>`;
+  }
+
+  btnStorehouse.classList.toggle('is-empty', !held);
+  btnStorehouse.classList.toggle('is-locked', carry !== null);
+  heldIcon.innerHTML = renderPieceVoxelSvg(held, city, 28);
+  heldLabel.textContent = game.isHoveringHoldTarget() ? 'DROP' : held ? 'HOLD' : 'ADD';
+
+  if (carry) {
+    btnStorehouse.title = 'Place carried tile before swapping Hold';
+    btnStorehouse.setAttribute('aria-label', 'Hold Slot locked while carrying a tile');
+  } else if (held) {
+    const hName = city.tiles[held].name;
+    btnStorehouse.title = `Hold Slot: ${hName} — Tap or drag to swap (H)`;
+    btnStorehouse.setAttribute('aria-label', `Swap with held ${hName}`);
+  } else {
+    btnStorehouse.title = 'Empty Hold Slot — Tap or drag piece here (H)';
+    btnStorehouse.setAttribute('aria-label', 'Store current piece in Hold Slot');
   }
 }
 
 function renderPreview(preview: PreviewInfo | null, coord: Coord | null, city: CityConfig): void {
-  previewBar.classList.remove('has-merge', 'has-trap', 'has-hold');
+  previewBar.classList.remove('has-merge', 'has-trap', 'has-hold', 'is-hazard-idle', 'is-tool-idle');
+  const held = game.getHeldPiece();
 
   if (game.isHoveringHoldTarget()) {
-    const held = game.getHeldPiece();
     previewBar.classList.add('has-hold');
+    heldLabel.textContent = 'DROP';
     previewText.textContent = held
-      ? `🔄 Release to Swap with ${city.tiles[held].name}`
-      : '📦 Release to Store in Hold Slot';
+      ? `Release to swap with ${city.tiles[held].shortName}`
+      : 'Release to stash in Hold';
+    previewBadge.textContent = 'DROP';
     return;
   }
 
+  heldLabel.textContent = held ? 'HOLD' : 'ADD';
+
   if (!preview || !coord) {
-    previewText.textContent = game.isDraggingPiece()
-      ? 'Release outside board to cancel'
-      : 'Drag the faded piece · Release to place';
+    const carry = game.getCraneCarry();
+    const cur = game.getCurrentPiece();
+    if (carry) {
+      previewBar.classList.add('is-tool-idle');
+      previewText.textContent = `Drop ${city.tiles[carry.kind].shortName} on an empty tile`;
+      previewBadge.textContent = 'CARRY';
+    } else if (game.isDraggingPiece()) {
+      previewText.textContent = 'Release outside board to cancel';
+      previewBadge.textContent = CITY_TWIST_SHORT[city.id];
+    } else if (cur === 'roamer' || cur === 'jumper') {
+      previewBar.classList.add('is-hazard-idle');
+      previewText.textContent = `${city.tiles[cur].name} · ${cur === 'roamer' ? 'Roams 1 tile' : 'Teleports'}`;
+      previewBadge.textContent = 'HAZARD';
+    } else if (cur === 'crane' || cur === 'blueprint') {
+      previewBar.classList.add('is-tool-idle');
+      previewText.textContent = `${city.tiles[cur].name} · ${city.tiles[cur].role}`;
+      previewBadge.textContent = 'TOOL';
+    } else {
+      previewText.textContent = 'Drag ghost to place · Hold to swap';
+      previewBadge.textContent = CITY_TWIST_SHORT[city.id];
+    }
     return;
   }
 
   if (!preview.valid) {
     if (preview.inspectedFeature) {
-      previewText.textContent = `✨ ${preview.label} · ${preview.sublabel ?? ''}`;
+      previewText.textContent = `${preview.label} · ${preview.sublabel ?? ''}`;
+      previewBadge.textContent = 'INFO';
     } else if (preview.inspectedKind) {
       const m = city.tiles[preview.inspectedKind];
       const tierIdx = BUILDING_ORDER.indexOf(preview.inspectedKind as BuildingKind);
-      const tierTag = tierIdx >= 0 ? ` (Tier ${tierIdx + 1})` : '';
-      const superTag = preview.inspectedSuper ? '⭐ SUPER ' : '';
-      previewText.textContent = `${superTag}${m.icon} ${m.name}${tierTag} · ${m.role}`;
+      const tierTag = tierIdx >= 0 ? ` (T${tierIdx + 1})` : '';
+      const superTag = preview.inspectedSuper ? '★ ' : '';
+      previewText.textContent = `${superTag}${m.name}${tierTag} · ${m.role}`;
+      previewBadge.textContent = 'INFO';
     } else {
       previewText.textContent = preview.label || 'Blocked — release to cancel';
+      previewBadge.textContent = 'INFO';
     }
     return;
   }
 
   let msg = preview.label;
+  let badge = CITY_TWIST_SHORT[city.id];
+
   if (preview.mode === 'grant') {
-    msg = `Release to claim (${preview.label.match(/\+[\d,]+/)?.[0] ?? '+20k'})`;
+    const amt = preview.label.match(/\+[\d,]+/)?.[0] ?? '+20k';
+    msg = `Release to claim grant (${amt})`;
+    badge = amt.length > 5 ? amt.replace(',000', 'k') : amt;
   } else if (preview.mode === 'crane_cancel') {
     msg = 'Release to return tile & keep Crane';
+    badge = 'LIFT';
   } else if (preview.mode === 'crane_pick') {
     msg = 'Release to lift tile · Drop anywhere empty';
+    badge = 'LIFT';
   } else if (preview.resultingKind) {
     const targetName = city.tiles[preview.resultingKind].name;
     if (preview.chainCount > 1) {
       msg = `Chain ×${preview.chainCount} → ${targetName}!`;
+      badge = `×${preview.chainCount}`;
     } else if (preview.isSuper) {
       msg = `SUPER ${targetName}!`;
+      badge = 'SUPER';
     } else if (preview.mode === 'blueprint') {
       msg = `Blueprint → ${targetName}!`;
+      badge = 'MERGE';
     } else if (preview.resultingKind !== game.getCurrentPiece()) {
       msg = `→ ${targetName}`;
+      badge = 'MERGE';
     } else {
       msg = 'Drop to place';
+      badge = CITY_TWIST_SHORT[city.id];
     }
   }
   if (preview.sublabel && preview.mode !== 'grant' && preview.mode !== 'crane_cancel' && preview.mode !== 'crane_pick') {
@@ -326,8 +450,12 @@ function renderPreview(preview: PreviewInfo | null, coord: Coord | null, city: C
   previewText.textContent = msg;
   if (preview.trapsHazards.length > 0) {
     previewBar.classList.add('has-trap');
+    previewBadge.textContent = 'SEAL';
   } else if (preview.mergeCoords.length >= 3 || preview.mode === 'grant' || preview.mode === 'blueprint') {
     previewBar.classList.add('has-merge');
+    previewBadge.textContent = badge;
+  } else {
+    previewBadge.textContent = badge;
   }
 }
 
@@ -396,22 +524,35 @@ function renderCityCarousel(): void {
   const discCount = CODEX_KEYS.filter((k) => profile.discoveredByCity[selectedCity].includes(k)).length;
   const saved = loadSavedRun('classic', selectedCity);
 
+  titleScreenEl.dataset.city = c.id;
+  titleScreenEl.dataset.night = c.isNight ? '1' : '0';
+  titleScreenEl.style.setProperty('--city-accent', c.accentHex);
+  titleScreenEl.style.setProperty('--city-accent-deep', CITY_ACCENT_DEEP[c.id]);
+
   citySlideEl.style.animation = 'none';
   void citySlideEl.offsetWidth;
   citySlideEl.style.animation = '';
-  citySlideEl.style.setProperty('--city-accent', c.accentHex);
 
+  const bestLabel = best > 0 ? `Best ${best.toLocaleString()}` : 'New';
   citySlideEl.innerHTML = `
-    <div class="city-card-top">
-      <span class="city-card-name">${medal ? `${medal} ` : ''}${c.name}</span>
-      <span class="city-counter">${c.gridLabel} · ${discCount}/${CODEX_KEYS.length}</span>
+    <div class="city-pod-medallion">
+      ${renderCityLandmarkSvg(c, 40)}
     </div>
-    <div class="city-card-sub">${c.twistTitle} — ${c.twistDesc}</div>
-    <div class="city-slide-meta">
-      <span class="city-card-badge">${c.badge}</span>
-      ${best > 0 ? `<span class="city-card-best">BEST ${best.toLocaleString()}</span>` : '<span class="city-card-best">NEW</span>'}
+    <div class="city-pod-capsule">
+      <div class="city-pod-info">
+        <div class="city-pod-head">
+          <span class="city-pod-name">${medal ? `${medal} ` : ''}${c.name}</span>
+          <span class="city-grid-pill">${c.gridLabel}</span>
+        </div>
+        <div class="city-pod-sub">${CITY_TWIST_SHORT[c.id]} · ${bestLabel}</div>
+      </div>
+      <div class="city-shape-box" title="${c.gridLabel} · ${c.twistTitle}">
+        ${renderCityShapeMiniMapSvg(getCityLayout(c.id), c, 34)}
+      </div>
     </div>
   `;
+
+  btnTitleCodex.textContent = `Codex ${discCount}/${CODEX_KEYS.length}`;
 
   cityDotsEl.innerHTML = CITY_ORDER.map(
     (id, i) =>
@@ -422,23 +563,27 @@ function renderCityCarousel(): void {
   });
 
   if (saved) {
-    btnStart.textContent = `CONTINUE (TURN ${saved.stats.turns}) ↗`;
+    btnStart.textContent = `CONTINUE · T${saved.stats.turns} ↗`;
     btnNewRun.classList.remove('hidden');
   } else {
     btnStart.textContent = 'START BUILDING ↗';
     btnNewRun.classList.add('hidden');
   }
 
-  // Update Daily Challenge banner
+  // Update Daily Challenge bubble
   const daily = getDailyChallengeConfig();
   const dBest = profile.dailyBest[daily.dateKey] || 0;
   const dSaved = loadSavedRun('daily', daily.cityId);
-  dailyLabelEl.textContent = `📅 DAILY · ${CITIES[daily.cityId].name.toUpperCase()} · ${daily.label}`;
-  dailyBestEl.textContent = dSaved
-    ? `RESUME T${dSaved.stats.turns}`
+  dailyBadgeEl.textContent = dSaved ? `T${dSaved.stats.turns}` : 'DAILY';
+  const dCityName = CITIES[daily.cityId].name;
+  const dStatus = dSaved
+    ? `Resume Turn ${dSaved.stats.turns}`
     : dBest > 0
-      ? `BEST ${dBest.toLocaleString()}`
-      : 'PLAY';
+      ? `Best ${dBest.toLocaleString()}`
+      : 'Play now';
+  const dTitle = `Daily Challenge · ${dCityName} (${daily.label}) — ${dStatus}`;
+  btnDaily.title = dTitle;
+  btnDaily.setAttribute('aria-label', dTitle);
 }
 
 function selectCityByIndex(idx: number): void {
@@ -456,7 +601,7 @@ function updateAudioButtons(): void {
   btnPauseSound.textContent = on ? '🔊 AUDIO ON' : '🔇 MUTED';
 }
 
-const game = new BuildThatShitGame(viewportEl, worldOverlayEl, {
+const game = new TriopolisGame(viewportEl, worldOverlayEl, {
   onStateChange(
     stats: RunStats,
     current: PieceKind,
@@ -632,9 +777,32 @@ game.setHoldDropTarget(btnStorehouse, triggerHoldPulse);
 // Event Listeners
 btnCityPrev.addEventListener('click', () => selectCityByIndex(selectedCityIndex - 1));
 btnCityNext.addEventListener('click', () => selectCityByIndex(selectedCityIndex + 1));
+btnTitleCodex.addEventListener('click', () => toggleGuide(true));
 btnStart.addEventListener('click', () => launchGame('classic', false));
 btnNewRun.addEventListener('click', () => launchGame('classic', true));
 btnDaily.addEventListener('click', () => launchGame('daily', false));
+
+// Horizontal swipe support across the open title screen stage
+let titleSwipeStart: { x: number; y: number } | null = null;
+titleScreenEl.addEventListener('pointerdown', (e) => {
+  if ((e.target as HTMLElement | null)?.closest('button')) {
+    titleSwipeStart = null;
+    return;
+  }
+  titleSwipeStart = { x: e.clientX, y: e.clientY };
+});
+titleScreenEl.addEventListener('pointerup', (e) => {
+  if (!titleSwipeStart) return;
+  const dx = e.clientX - titleSwipeStart.x;
+  const dy = e.clientY - titleSwipeStart.y;
+  titleSwipeStart = null;
+  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    selectCityByIndex(dx < 0 ? selectedCityIndex + 1 : selectedCityIndex - 1);
+  }
+});
+titleScreenEl.addEventListener('pointercancel', () => {
+  titleSwipeStart = null;
+});
 btnStorehouse.addEventListener('click', () => game.useHold());
 btnUndo.addEventListener('click', () => game.undo());
 btnRotate.addEventListener('click', () => game.rotateCamera(1));
@@ -667,7 +835,7 @@ btnShare.addEventListener('click', async () => {
   const { stats, city, mode, dateKey } = lastCompletedRun;
   const top = city.tiles[stats.highestBuilding];
   const prefix = mode === 'daily' ? `📅 Daily ${dateKey} · ` : '';
-  const text = `${prefix}Build That Shit (${city.name} ${city.gridLabel}) — ${stats.score.toLocaleString()} pts | Top: ${top.icon} ${top.name} | ${stats.turns} turns | Chain ×${stats.bestChain} | ${stats.hazardsSealed} sealed`;
+  const text = `${prefix}Triopolis (${city.name} ${city.gridLabel}) — ${stats.score.toLocaleString()} pts | Top: ${top.icon} ${top.name} | ${stats.turns} turns | Chain ×${stats.bestChain} | ${stats.hazardsSealed} sealed`;
   try {
     await navigator.clipboard.writeText(text);
     btnShare.textContent = 'COPIED! ✓';

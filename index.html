@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Build That Shit — Voxel Puzzle City Builder</title>
+    <title>Triopolis — Voxel Puzzle City Builder</title>
   </head>
   <body>
     <div id="app">
@@ -56,80 +56,61 @@
       <!-- Floating return button when admiring finished town on Game Over -->
       <button id="btn-back-summary" class="back-summary-btn hidden">← BACK TO SUMMARY</button>
 
-      <!-- Bottom Gameplay Dock: Active Piece · Hold Slot · Live Preview -->
-      <footer id="play-dock" class="hidden">
-        <div class="dock-cards">
-          <div class="dock-card current-card" id="current-piece-card">
-            <div class="dock-label">ACTIVE PIECE</div>
-            <div class="piece-row">
-              <span id="cur-swatch" class="piece-swatch"></span>
-              <span id="cur-icon" class="piece-icon">🌿</span>
-              <div class="piece-text">
+      <!-- Bottom Gameplay Dock: Floating Evolution Pod · Detached Hold Bubble -->
+      <footer id="play-dock" class="hidden" data-city="kyoto" data-night="0">
+        <div class="evo-toast" id="preview-bar">
+          <span id="preview-text" class="preview-text">Drag ghost to place · Drag to Hold</span>
+          <span id="preview-badge" class="preview-badge">Pond +35%</span>
+        </div>
+
+        <div class="evo-row">
+          <div class="evo-pod" id="current-piece-card">
+            <div class="pod-medallion">
+              <span id="cur-icon" class="pod-voxel"></span>
+            </div>
+            <div class="pod-capsule">
+              <div class="pod-header">
                 <strong id="cur-name">Moss Patch</strong>
-                <span id="cur-role" class="piece-role">3 → Bamboo Shoot</span>
+                <span id="cur-tier" class="pod-tier-tag">T1</span>
               </div>
+              <div id="cur-evo" class="pod-evo"></div>
             </div>
           </div>
 
-          <button id="btn-storehouse" class="dock-card store-card" title="Hold / Swap Piece (H / Space)">
-            <div class="dock-label">
-              HOLD SLOT <span class="kbd-mini">H</span>
-            </div>
-            <div class="piece-row">
-              <span id="held-swatch" class="piece-swatch empty"></span>
-              <span id="held-icon" class="piece-icon">📦</span>
-              <div class="piece-text">
-                <strong id="held-name">Hold Piece</strong>
-                <span id="held-role" class="piece-role">Tap or drag here</span>
-              </div>
-            </div>
+          <button id="btn-storehouse" class="hold-bubble is-empty" title="Hold / Swap Piece (H / Space)" aria-label="Hold Slot">
+            <span class="hold-swap-pip" aria-hidden="true">⇄</span>
+            <span id="held-icon" class="hold-voxel"></span>
+            <span id="held-label" class="hold-label">ADD</span>
+            <span class="kbd-mini hold-kbd">H</span>
           </button>
-        </div>
-
-        <div class="preview-bar" id="preview-bar">
-          <span id="preview-text" class="preview-text">Drag the faded piece · Release to place</span>
         </div>
       </footer>
 
-      <!-- Open-Center Title Screen & City Carousel -->
-      <section id="title-screen" class="title-overlay">
+      <!-- Open-Center Title Screen: T1B Floating Selector Pod -->
+      <section id="title-screen" class="title-overlay" data-city="kyoto" data-night="0">
         <div class="title-hero">
-          <div class="eyebrow">
-            VOXEL PUZZLE CITY BUILDER
-            <span class="version-pill js-version"></span>
-          </div>
-          <h1 class="game-title">BUILD THAT SHIT</h1>
+          <h1 class="game-title"><span class="title-accent">TRIO</span>POLIS</h1>
+          <p class="studio-credit">by The Last Tile</p>
         </div>
 
-        <div class="title-dock">
-          <div class="city-carousel" role="region" aria-label="Select City">
-            <button id="btn-city-prev" class="carousel-arrow" aria-label="Previous city">‹</button>
-            <div id="city-slide" class="city-slide"></div>
-            <button id="btn-city-next" class="carousel-arrow" aria-label="Next city">›</button>
-          </div>
-          <div id="city-dots" class="city-dots" role="tablist" aria-label="City pagination"></div>
+        <button id="btn-city-prev" class="edge-arrow edge-prev" aria-label="Previous city">‹</button>
+        <button id="btn-city-next" class="edge-arrow edge-next" aria-label="Next city">›</button>
 
-          <button id="btn-daily" class="daily-cta">
-            <span id="daily-label">📅 DAILY CHALLENGE</span>
-            <span id="daily-best" class="daily-best">PLAY</span>
-          </button>
+        <div class="title-bottom">
+          <div id="city-slide" class="city-pod" role="region" aria-label="Select City"></div>
 
-          <div class="controls-legend">
-            <span><strong>Match 3+</strong> to upgrade</span>
-            <span class="gold-legend"><strong>Match 4+</strong> = 2× SUPER</span>
-            <span><strong>Pure Skill</strong> · No Shop</span>
-          </div>
-          <div class="controls-legend subtle-legend">
-            <span><kbd>←</kbd><kbd>→</kbd> City</span>
-            <span><kbd>H</kbd> Hold</span>
-            <span><kbd>Z</kbd> Undo</span>
-            <span><kbd>Q</kbd><kbd>E</kbd> Rotate</span>
-            <span><kbd>G</kbd> Codex</span>
+          <div class="title-meta-row">
+            <div id="city-dots" class="city-dots" role="tablist" aria-label="City pagination"></div>
+            <button id="btn-title-codex" class="title-codex-pill" title="Open City Codex &amp; Rules (G)">Codex 0/11</button>
           </div>
 
-          <div class="title-actions">
-            <button id="btn-start" class="primary-cta">START BUILDING ↗</button>
-            <button id="btn-new-run" class="secondary-cta hidden">NEW RUN</button>
+          <div class="title-action-row">
+            <button id="btn-new-run" class="title-new-bubble hidden" title="Start New Run" aria-label="Start New Run">↻</button>
+            <button id="btn-start" class="title-play-pill">START BUILDING ↗</button>
+            <button id="btn-daily" class="title-daily-bubble" title="Daily Challenge" aria-label="Daily Challenge">
+              <span class="daily-icon" aria-hidden="true">📅</span>
+              <span id="daily-badge" class="daily-pill-tag">DAILY</span>
+            </button>
           </div>
         </div>
       </section>
