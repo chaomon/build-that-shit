@@ -84,7 +84,12 @@ export type GameCallbacks = {
     currentPiece: PieceKind,
     heldPiece: PieceKind | null,
     city: CityConfig,
-    meta: { mode: 'attract' | 'playing' | 'paused' | 'gameover'; canUndo: boolean }
+    meta: {
+      mode: 'attract' | 'playing' | 'paused' | 'gameover';
+      canUndo: boolean;
+      craneCarry: CraneCarry | null;
+      hoveringHold: boolean;
+    }
   ) => void;
   onPreviewChange: (preview: PreviewInfo | null, coord: Coord | null) => void;
   onCallout: (main: string, sub: string, variant: 'normal' | 'super' | 'trap' | 'chain') => void;
@@ -1464,7 +1469,12 @@ export class TriopolisGame {
       this.engine.getCurrentPiece(),
       this.engine.getHeldPiece(),
       this.city,
-      { mode: this.mode, canUndo: this.canUndo() }
+      {
+        mode: this.mode,
+        canUndo: this.canUndo(),
+        craneCarry: this.engine.getCraneCarry(),
+        hoveringHold: this.isHoveringHold
+      }
     );
   }
 

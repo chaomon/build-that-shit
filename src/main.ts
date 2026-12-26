@@ -13,6 +13,7 @@ import type {
   CityConfig,
   CityId,
   Coord,
+  CraneCarry,
   GameModeType,
   PieceKind,
   PlayerProfile,
@@ -277,11 +278,16 @@ function showCallout(
   }, variant === 'super' || variant === 'chain' ? 1200 : 900);
 }
 
-function renderDockPieces(current: PieceKind, held: PieceKind | null, city: CityConfig): void {
+function renderDockPieces(
+  current: PieceKind,
+  held: PieceKind | null,
+  city: CityConfig,
+  carry: CraneCarry | null,
+  hoveringHold: boolean
+): void {
   playDockEl.dataset.city = city.id;
   playDockEl.dataset.night = city.isNight ? '1' : '0';
 
-  const carry = game.getCraneCarry();
   let category: 'building' | 'hazard' | 'tool' = 'building';
   let ring = city.accentHex;
   if (carry) {
@@ -337,7 +343,7 @@ function renderDockPieces(current: PieceKind, held: PieceKind | null, city: City
   btnStorehouse.classList.toggle('is-empty', !held);
   btnStorehouse.classList.toggle('is-locked', carry !== null);
   heldIcon.innerHTML = renderPieceVoxelSvg(held, city, 28);
-  heldLabel.textContent = game.isHoveringHoldTarget() ? 'DROP' : held ? 'HOLD' : 'ADD';
+  heldLabel.textContent = hoveringHold ? 'DROP' : held ? 'HOLD' : 'ADD';
 
   if (carry) {
     btnStorehouse.title = 'Place carried tile before swapping Hold';
@@ -607,7 +613,12 @@ const game = new TriopolisGame(viewportEl, worldOverlayEl, {
     current: PieceKind,
     held: PieceKind | null,
     city: CityConfig,
-    meta: { mode: 'attract' | 'playing' | 'paused' | 'gameover'; canUndo: boolean }
+    meta: {
+      mode: 'attract' | 'playing' | 'paused' | 'gameover';
+      canUndo: boolean;
+      craneCarry: CraneCarry | null;
+      hoveringHold: boolean;
+    }
   ) {
     const modeTag = activeRunMode === 'daily' ? ' · DAILY' : '';
     hudCityDot.style.background = city.accentHex;
@@ -640,7 +651,7 @@ const game = new TriopolisGame(viewportEl, worldOverlayEl, {
       persistRun(activeRunMode, city.id, game.serializeState());
     }
 
-    renderDockPieces(current, held, city);
+    renderDockPieces(current, held, city, meta.craneCarry, meta.hoveringHold);
   },
   onPreviewChange(preview, coord) {
     renderPreview(preview, coord, game.getCity());
